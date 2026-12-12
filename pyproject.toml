@@ -6,7 +6,18 @@ build-backend = "setuptools.build_meta"
 name = "hardware-sdk"
 version = "0.1.0"
 requires-python = ">=3.10,<3.13"
-dependencies = ["numpy>=1.26.4,<2", "opencv-python-headless==4.11.0.86"]
+dependencies = ["numpy>=1.26.4,<2", "opencv-python-headless==4.11.0.86", "pyyaml>=6.0,<7"]
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[project.optional-dependencies]
+audio = ["sounddevice>=0.5,<1"]
+realsense = ["pyrealsense2>=2.55,<3"]
+
+[project.scripts]
+hardware = "hardware_sdk.adapter.service:main"
+
+[tool.setuptools]
+packages = ["hardware_sdk", "hardware_sdk.adapter"]
+package-dir = { hardware_sdk = "src", "hardware_sdk.adapter" = "adapter" }
+
+[tool.setuptools.package-data]
+"hardware_sdk.adapter" = ["profiles/*.yaml"]

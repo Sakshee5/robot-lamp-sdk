@@ -1,6 +1,7 @@
 """Keep a webcam open and serve its most recent frame."""
 
 from contextlib import contextmanager
+from math import sin
 import subprocess
 import sys
 from threading import Event, Lock, Thread
@@ -44,7 +45,8 @@ class Camera:
             except FileNotFoundError as exc:
                 raise RuntimeError("The realsense-d435 camera requires ffmpeg on PATH") from exc
         else:
-            capture = cv2.VideoCapture(device, cv2.CAP_DSHOW if windows else cv2.CAP_V4L2)
+            backend = cv2.CAP_DSHOW if windows else cv2.CAP_V4L2 if sys.platform.startswith("linux") else cv2.CAP_ANY
+            capture = cv2.VideoCapture(device, backend)
         self.opened = True
         stop, first_frame = Event(), Event()
 
@@ -57,7 +59,7 @@ class Camera:
                             raise RuntimeError(f"Lost RGB stream from {D435_RGB_DEVICE}")
                         frame = np.frombuffer(data, dtype=np.uint8).reshape(480, 640, 3)
                         ok = True
-                    elif windows:
+                    elif not sys.platform.startswith("linux"):
                         ok, frame = capture.read()
                     else:
                         ready, _ = cv2.VideoCapture.waitAny([capture], timeoutNs=250_000_000)
@@ -84,7 +86,7 @@ class Camera:
                 raise RuntimeError(f"no frame from webcam {self.device}")
             if self.latest is None:
                 raise RuntimeError(self.error)
-            yield
+            yield self
         finally:
             stop.set()
             if rgb_process is not None:
@@ -110,3 +112,21 @@ class Camera:
         if monotonic() - timestamp > 3:
             raise RuntimeError("no recent webcam frame")
         return timestamp, frame
+
+
+class DemoCamera:
+    """A moving orange marker for end-to-end tests without hardware."""
+    def __init__(self, clock=monotonic):
+        self.clock = clock
+
+    @contextmanager
+    def open(self):
+        yield self
+
+    def latest_frame(self):
+        now = self.clock()
+        x = int(160 + 72 * sin(now * .75))
+        frame = np.full((240, 320, 3), (50, 38, 30), dtype=np.uint8)
+        cv2.rectangle(frame, (x - 20, 100), (x + 20, 145), (30, 125, 248), -1)
+        cv2.rectangle(frame, (x + 20, 110), (x + 32, 132), (30, 125, 248), 4)
+        return now, frame

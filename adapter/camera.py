@@ -1,31 +1,11 @@
 """One shared camera session. The default source never touches a webcam."""
 from base64 import b64encode
 from contextlib import contextmanager
-from math import sin
-from time import monotonic
 
 import cv2
-import numpy as np
 
-from .camera import Camera
-
-
-class DemoCamera:
-    """A moving orange marker for end-to-end tests without hardware."""
-    def __init__(self, clock=monotonic):
-        self.clock = clock
-
-    @contextmanager
-    def open(self):
-        yield self
-
-    def latest_frame(self):
-        now = self.clock()
-        x = int(160 + 72 * sin(now * .75))
-        frame = np.full((240, 320, 3), (50, 38, 30), dtype=np.uint8)
-        cv2.rectangle(frame, (x - 20, 100), (x + 20, 145), (30, 125, 248), -1)
-        cv2.rectangle(frame, (x + 20, 110), (x + 32, 132), (30, 125, 248), 4)
-        return now, frame
+from .. import Camera, DemoCamera
+from .resources import RESOURCES
 
 
 class Snapshot:
@@ -48,42 +28,59 @@ class Snapshot:
 
 
 class Session:
-    def __init__(self, camera):
-        self.camera = camera
+    def __init__(self, readers):
+        self.readers = readers
         self.closed = False
 
     def latest(self, stream):
-        if self.closed or stream != "camera.rgb":
+        if self.closed or stream not in self.readers:
             raise ValueError("Inactive or unknown stream")
-        return self.camera.latest_frame()
+        return self.readers[stream]()
 
     def start(self, name, arguments):
-        if self.closed or name != "capture_frame" or set(arguments) != {"frame"}:
+        if self.closed or "camera.rgb" not in self.readers or name != "capture_frame" or set(arguments) != {"frame"}:
             raise ValueError("Expected capture_frame with one checked frame")
         return Snapshot(arguments["frame"])
 
 
 class CameraAdapter:
-    def __init__(self, robot_id, *, device=None, source=None):
+    def __init__(self, robot_id, *, device=None, source=None, resources=None):
         if source is not None and device is not None:
             raise ValueError("Choose one camera source")
         self.robot_id = robot_id
         self.camera = source if source is not None else (DemoCamera() if device is None else Camera(device))
+        self.readers = {}
+        for name, spec in RESOURCES.items():
+            if spec.device != "camera" or resources is not None and name not in resources:
+                continue
+            reader = getattr(self.camera, spec.method, None)
+            if callable(reader):
+                self.readers[name] = reader
+            elif resources is not None:
+                raise ValueError(f"Selected camera cannot provide {name}")
+        if not self.readers:
+            raise ValueError("No supported camera resources")
         self._open = False
 
     def describe(self):
+        streams = {key: {"output": RESOURCES[key].schema,
+                         "claims": {"camera.session": "read", key: RESOURCES[key].access}}
+                   for key in self.readers}
+        operations = {}
+        if "camera.rgb" in streams:
+            operations["capture_frame"] = {"input": "checked-frame.v1", "output": "png.v1",
+                                           "claims": streams["camera.rgb"]["claims"]}
         return {"version": 1, "robot_id": self.robot_id, "provider": "camera",
-                "resources": ["camera.session"],
-                "streams": {"camera.rgb": {"output": "bgr8.v1", "claims": {"camera.session": "read"}}},
-                "operations": {"capture_frame": {"input": "checked-frame.v1", "output": "png.v1",
-                                                 "claims": {"camera.session": "read"}}}}
+                "synthetic": isinstance(self.camera, DemoCamera),
+                "resources": ["camera.session", *streams], "streams": streams,
+                "operations": operations}
 
     @contextmanager
     def open(self):
         if self._open:
             raise RuntimeError("Camera already open")
         self._open = True
-        session = Session(self.camera)
+        session = Session(self.readers)
         try:
             with self.camera.open():
                 yield session

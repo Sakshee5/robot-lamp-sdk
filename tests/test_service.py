@@ -1,0 +1,208 @@
+import unittest
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
+from threading import Event, Thread
+from unittest.mock import MagicMock, Mock, patch
+
+import numpy as np
+
+from hardware_sdk import Camera, DemoCamera, Microphone, RealSense, Speaker
+from hardware_sdk.adapter import RESOURCES, AudioAdapter, CameraAdapter, connect, load_profile
+from hardware_sdk.adapter.service import server
+
+
+DESK = Path(__file__).resolve().parents[1] / "adapter/profiles/desk.yaml"
+
+
+def load_yaml(config):
+    with patch.object(Path, "read_text", return_value=config):
+        return load_profile(DESK, "lamp_noodle")
+
+
+@contextmanager
+def serving(*providers):
+    with server("lamp_noodle", providers, 0) as host:
+        worker = Thread(target=host.serve_forever, args=(.01,))
+        worker.start()
+        try:
+            yield host.server_address[1]
+        finally:
+            host.shutdown()
+            worker.join()
+
+
+class DepthCamera(DemoCamera):
+    def latest_rgbd(self):
+        stamp, bgr = self.latest_frame()
+        return stamp, (bgr, np.ones(bgr.shape[:2], np.float32))
+
+    def latest_pointcloud(self):
+        stamp, bgr = self.latest_frame()
+        return stamp, np.ones(bgr.shape, np.float32)
+
+
+class ServiceTests(unittest.TestCase):
+    def test_desk_serves_the_full_catalog_in_either_namespace(self):
+        for robot in ("lamp_noodle", "lamp_pepper"):
+            with self.subTest(robot=robot), patch.object(RealSense, "open") as opened:
+                namespace, providers = load_profile(DESK, robot)
+                self.assertEqual(namespace, robot)
+                public = set()
+                for provider in providers:
+                    manifest = provider.describe()
+                    self.assertEqual(manifest["robot_id"], robot)
+                    public.update(manifest["streams"])
+                    public.update(manifest["operations"])
+                self.assertEqual(public, set(RESOURCES) | {"capture_frame"})
+                camera, mic, speaker = providers
+                self.assertIsInstance(camera.camera, RealSense)
+                self.assertIsInstance(mic.device, Microphone)
+                self.assertIsInstance(speaker.device, Speaker)
+                opened.assert_not_called()
+
+    def test_profile_discovery_does_not_open_hardware(self):
+        for name, cls in [("demo", DemoCamera), ("webcam", Camera), ("realsense", RealSense)]:
+            with self.subTest(name=name), patch.object(cls, "open") as opened:
+                robot, (camera,) = load_yaml(f"resources: all\ncamera: {{type: {name}}}")
+                self.assertEqual(robot, "lamp_noodle")
+                self.assertIsInstance(camera.camera, cls)
+                streams = set(camera.describe()["streams"])
+                expected = {"camera.rgb"}
+                if cls is RealSense:
+                    expected.update(("camera.rgbd", "camera.pointcloud"))
+                self.assertEqual(streams, expected)
+                opened.assert_not_called()
+
+    def test_subset_restricts_discovery_and_access(self):
+        config = DESK.read_text().replace("resources: all", "resources: [camera.rgbd]")
+        with patch("hardware_sdk.adapter.profile.RealSense", return_value=DepthCamera()):
+            _, (camera,) = load_yaml(config)
+        self.assertEqual(set(camera.describe()["streams"]), {"camera.rgbd"})
+        self.assertEqual(camera.describe()["operations"], {})
+        with camera.open() as session:
+            session.latest("camera.rgbd")
+            with self.assertRaises(ValueError):
+                session.latest("camera.rgb")
+            with self.assertRaises(ValueError):
+                session.start("capture_frame", {"frame": None})
+        with serving(camera) as port:
+            remote, = connect("lamp_noodle", port)
+            with remote.open() as session:
+                session.latest("camera.rgbd")
+                with self.assertRaises(ValueError):
+                    session.latest("camera.pointcloud")
+
+    def test_reject_malformed_settings(self):
+        for config in ["{}", "camera: {type: fake}", "speaker: {sample_rate: -1}",
+                       "camera: {type: webcam, device: true}", "microphone: {unsupported: true}"]:
+            with self.assertRaises(ValueError):
+                load_yaml(config)
+        for selection in ("[]", "[camera.unknown]", "[camera.rgb, camera.rgb]", "[camera.rgbd]",
+                          "[audio.output]", "camera.rgb"):
+            with self.subTest(selection=selection), self.assertRaises(ValueError):
+                load_yaml(f"resources: {selection}\ncamera: {{type: webcam}}")
+        with self.assertRaisesRegex(ValueError, "robot ID"):
+            load_profile(DESK, "lamp/noodle")
+
+    def test_namespace_and_depth(self):
+        adapter = CameraAdapter("lamp_noodle", source=DepthCamera(lambda: 12.5))
+        with serving(adapter) as port:
+            with self.assertRaisesRegex(RuntimeError, "namespace mismatch"):
+                connect("lamp_pepper", port)
+            camera, = connect("lamp_noodle", port)
+            with camera.open() as session:
+                stamp, (bgr, depth) = session.latest("camera.rgbd")
+                self.assertEqual(stamp, 12.5)
+                self.assertEqual(bgr.shape[:2], depth.shape)
+                self.assertFalse(bgr.flags.writeable)
+                self.assertEqual(depth.dtype, np.float32)
+                stamp, cloud = session.latest("camera.pointcloud")
+                self.assertEqual(stamp, 12.5)
+                self.assertEqual(cloud.shape, bgr.shape)
+                np.testing.assert_array_equal(cloud, 1)
+
+    def test_audio_round_trip_and_contention(self):
+        driver = MagicMock()
+        samples = np.array([.25, -.5], np.float32)
+        def receive(**options):
+            options["callback"](samples[:, None], 2, None, None)
+            return MagicMock()
+        driver.InputStream.side_effect = receive
+        _, providers = load_yaml(DESK.read_text().replace("resources: all", "resources: [audio.input, audio.output]"))
+        with patch("hardware_sdk.audio._driver", return_value=driver), serving(*providers) as port:
+            mic, speaker = connect("lamp_noodle", port)
+            with mic.open() as session:
+                _, block = session.latest("audio.input")
+                np.testing.assert_array_equal(block, samples)
+            with speaker.open() as output, speaker.open() as other:
+                args = {"samples": samples}
+                handle = output.start("audio.output", args)
+                self.assertEqual(handle.poll()["status"], "running")
+                with self.assertRaisesRegex(RuntimeError, "busy"):
+                    other.start("audio.output", args)
+                handle.cancel()
+                handle.cancel()
+                self.assertEqual(handle.poll()["status"], "cancelled")
+                driver.OutputStream.return_value.abort.assert_called_once()
+                next_handle = other.start("audio.output", args)
+                driver.OutputStream.call_args.kwargs["finished_callback"]()
+                self.assertEqual(next_handle.poll()["status"], "completed")
+                with self.assertRaisesRegex(RuntimeError, "between"):
+                    output.start("audio.output", {"samples": [2.]})
+
+    def test_startup_failure_releases_previous_devices(self):
+        camera = CameraAdapter("lamp_noodle")
+        mic = AudioAdapter("lamp_noodle", "audio.input", Mock(open=Mock(side_effect=RuntimeError("offline"))))
+        with self.assertRaisesRegex(RuntimeError, "offline"), serving(camera, mic):
+            self.fail()
+        with camera.open() as session:
+            self.assertIsNotNone(session.latest("camera.rgb"))
+
+    def test_disconnect_cancels_playback(self):
+        aborted = Event()
+        driver = MagicMock()
+        driver.OutputStream.return_value.abort.side_effect = aborted.set
+        speaker = AudioAdapter("lamp_noodle", "audio.output", Speaker())
+        with patch("hardware_sdk.audio._driver", return_value=driver), serving(speaker) as port:
+            provider, = connect("lamp_noodle", port)
+            with provider.open() as output:
+                output.start("audio.output", {"samples": [.5]})
+            self.assertTrue(aborted.wait(2))
+
+    def test_shutdown_closes_live_connections(self):
+        with ExitStack() as clients:
+            with serving(CameraAdapter("lamp_noodle")) as port:
+                provider, = connect("lamp_noodle", port)
+                session = clients.enter_context(provider.open())
+                session.latest("camera.rgb")
+            with self.assertRaisesRegex(RuntimeError, "connection lost"):
+                session.latest("camera.rgb")
+
+
+class DeviceTests(unittest.TestCase):
+    def test_aligned_frames_and_metric_depth(self):
+        rs = MagicMock()
+        pipeline = rs.pipeline.return_value
+        pair = rs.align.return_value.process.return_value
+        color = np.zeros((2, 3, 3), np.uint8)
+        pair.get_color_frame.return_value.get_data.return_value = color
+        depth = pair.get_depth_frame.return_value
+        depth.get_data.return_value = np.full((2, 3), 500, np.uint16)
+        depth.get_units.return_value = .001
+        vertices = np.ones((6, 3), np.float32)
+        rs.pointcloud.return_value.calculate.return_value.get_vertices.return_value = vertices
+        frames = object()
+        pipeline.try_wait_for_frames.return_value = True, frames
+        camera = RealSense("123")
+        with patch.dict("sys.modules", pyrealsense2=rs), camera.open():
+            _, (image, metres) = camera.latest_rgbd()
+            _, xyz = camera.latest_pointcloud()
+            np.testing.assert_array_equal(image, color)
+            np.testing.assert_allclose(metres, .5)
+            np.testing.assert_array_equal(xyz, vertices.reshape(color.shape))
+        rs.config.return_value.enable_device.assert_called_once_with("123")
+        rs.align.return_value.process.assert_called_with(frames)
+        rs.pointcloud.return_value.calculate.assert_called_with(depth)
+        pipeline.stop.assert_called_once()
+        with self.assertRaises(RuntimeError):
+            camera.latest_frame()
