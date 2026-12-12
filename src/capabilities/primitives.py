@@ -1,7 +1,7 @@
 """Primitive controls and their model-specific input schemas."""
 
 from robot_lamp_sdk.action_schema import fields, number
-from ..body.aiming import BASE_POINT
+from ..body.aiming import BASE_POINT, IMAGE_POINT
 from .definitions import Capability, Output
 
 
@@ -25,8 +25,8 @@ def build_primitives(joints, *, move_joints, aim_light_at, set_light, stop) -> d
                        "description": f"Defaults to {DEFAULT_JOINT_DURATION_S} seconds. Joint speed limits can extend the movement.",
                    }}, required=["joints"]),
                    (Output.MOTION,), move_joints),
-        Capability("aim_light_at", "Aim at a base-frame point in meters or pan and tilt from the current pose.",
-                   {"type": "object", "anyOf": [BASE_POINT, pan_tilt]}, (Output.MOTION,), aim_light_at),
+        Capability("aim_light_at", "Aim at a base-frame point, normalized image point, or relative pan and tilt.",
+                   {"type": "object", "anyOf": [BASE_POINT, IMAGE_POINT, pan_tilt]}, (Output.MOTION,), aim_light_at),
         Capability("set_light", "Set bulb brightness from 0 to 1, its RGB hex color, or both. Omitted settings keep their current values.",
                    fields({"brightness": {**number(0, 1), "examples": [0.5],
                                          "description": "0 is off and 1 is full brightness."},

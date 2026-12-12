@@ -4,8 +4,7 @@ from pathlib import Path
 
 import yaml
 
-from ..camera import Camera, DemoCamera, RealSense
-from ..audio import Microphone, Speaker
+from ..robot import Robot
 from .providers.body import LampAdapter
 from .providers.audio import AudioAdapter
 from .providers.camera import CameraAdapter
@@ -21,18 +20,15 @@ def _device(options):
 
 def _camera(options, resources):
     kind = options.get("type")
-    if kind == "demo" and len(options) == 1:
-        return DemoCamera()
     if kind == "webcam" and options.keys() <= {"type", "device"}:
-        device = _device(options)
-        return Camera(0 if device is None else device)
+        return kind, {"device": _device(options)}
     if kind == "realsense" and options.keys() <= {"type", "serial"}:
         serial = options.get("serial")
         if serial is not None and (not isinstance(serial, str) or not serial.strip()):
             raise ValueError("RealSense serial must be a quoted string")
-        return RealSense(serial, rgbd="camera.rgbd" in resources,
-                         pointcloud="camera.pointcloud" in resources)
-    raise ValueError("Expected camera type demo, webcam with optional device, or realsense with optional serial")
+        return kind, {"serial": serial, "rgbd": "camera.rgbd" in resources,
+                      "pointcloud": "camera.pointcloud" in resources}
+    raise ValueError("Expected camera type webcam with optional device, or realsense with optional serial")
 
 
 def _resources(device, names):
@@ -48,42 +44,54 @@ def _resources(device, names):
     return names
 
 
-def load_profile(path, robot):
-    if not re.fullmatch("[a-z][a-z0-9_]*", robot):
-        raise ValueError("Invalid robot ID")
+def load_profile(path):
+    """Use the parent folder as the robot ID for every hardware configuration."""
     path = Path(path)
-    if path == Path("demo"):
-        return robot, [LampAdapter(robot), CameraAdapter.demo(robot)]
-    if path == Path("desk"):
-        path = Path(__file__).parent / "profiles/desk.yaml"
+    robot = path.parent.name
+    if not re.fullmatch("[a-z][a-z0-9_]*", robot):
+        raise ValueError("Expected a robot ID folder, e.g. lamp_noodle/laptop")
+    if len(path.parts) == 2 and path.suffix in ("", ".yaml") and not path.is_file():
+        path = Path(__file__).parent / "profiles" / path.with_suffix(".yaml")
+    if path.suffix != ".yaml":
+        raise ValueError(f"Robot profile not found: {path}")
     config = yaml.safe_load(path.read_text(encoding="utf8"))
     if not isinstance(config, dict) or not config:
         raise ValueError("Expected at least one hardware device")
-    adapters = []
+    devices = {"body": None}
+    selected = {}
     for name, settings in config.items():
         if name not in ("body", "camera", "microphone", "speaker"):
             raise ValueError(f"Unknown device {name}")
         if not isinstance(settings, dict):
             raise ValueError(f"Expected device settings for {name}")
         options = settings.copy()
-        resources = _resources(name, options.pop("resources", None))
+        selected[name] = _resources(name, options.pop("resources", None))
         if name == "body":
             if options.get("type") != "simulated" or options.keys() - {"type", "capabilities"}:
-                raise ValueError("Expected a simulated body with a list of capabilities")
+                raise ValueError("Expected a simulated body with optional capabilities")
             capabilities = options.get("capabilities", [])
-            if not isinstance(capabilities, list):
-                raise ValueError("Expected body.capabilities to be a list")
-            adapters.append(LampAdapter(robot, resources=resources, capabilities=capabilities))
+            if capabilities == "all":
+                capabilities = None  # Use the native catalog.
+            elif not isinstance(capabilities, list):
+                raise ValueError("Expected body.capabilities to be 'all' or a list")
+            devices["body"] = options["type"]
         elif name == "camera":
-            source = _camera(options, resources)
-            adapters.append(CameraAdapter(robot, source=source, resources=resources))
+            devices["camera"], devices["camera_options"] = _camera(options, selected[name])
         else:
             if options.keys() - {"device", "sample_rate"}:
                 raise ValueError(f"Unknown settings for {name}")
             rate = options.get("sample_rate", 48000)
             if type(rate) is not int or not 8000 <= rate <= 192000:
                 raise ValueError("Expected sample_rate in 8000..192000 Hz")
-            driver = Microphone if name == "microphone" else Speaker
-            resource, = resources
-            adapters.append(AudioAdapter(robot, resource, driver(_device(options), rate)))
+            devices[name] = {"device": _device(options), "sample_rate": rate}
+
+    sdk = Robot(**devices)
+    adapters = []
+    for name, resources in selected.items():
+        if name == "body":
+            adapters.append(LampAdapter(robot, robot=sdk, resources=resources, capabilities=capabilities))
+        elif name == "camera":
+            adapters.append(CameraAdapter(robot, robot=sdk, resources=resources))
+        else:
+            adapters.append(AudioAdapter(robot, resources[0], robot=sdk))
     return robot, adapters

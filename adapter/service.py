@@ -5,6 +5,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import asdict
 from pathlib import Path
 
+from ..sim.dashboard import show, viewer
 from .profile import load_profile
 from .resources import RESOURCES
 from .providers.body import LampAdapter
@@ -12,9 +13,11 @@ from .transport.server import RobotServer
 
 
 @contextmanager
-def server(robot, providers, port):
+def server(robot, providers, port, *, config=None):
     with ExitStack() as stack, RobotServer(robot, port) as host:
+        host.config = config
         names = set()
+        robots = set()
         for provider in providers:
             description = provider.describe()
             if description["robot_id"] != robot:
@@ -22,13 +25,17 @@ def server(robot, providers, port):
             if description["provider"] in names:
                 raise ValueError("Duplicate robot provider")
             names.add(description["provider"])
-            session = stack.enter_context(provider.open())
+            # Profile providers share a single SDK robot. In-process callers can
+            # also compose standalone providers that have their own devices.
+            if provider.robot not in robots:
+                stack.enter_context(provider.robot)
+                robots.add(provider.robot)
+            session = stack.enter_context(provider.bind())
             host.manifests.append(description)
             for name in description["streams"]:
                 host.streams[name] = session
             for name in description["operations"]:
-                if name != "capture_frame":
-                    host.operations[name] = session
+                host.operations[name] = session
         yield host
 
 
@@ -39,9 +46,10 @@ def main():
     commands.add_parser("capabilities", help="List body operations and their resource claims")
     for command in ("check", "serve"):
         sub = commands.add_parser(command)
-        sub.add_argument("profile", type=Path, help="demo, desk, or path to an adapter YAML file")
-        sub.add_argument("--robot", required=True, help="Behavior controller robot ID")
+        sub.add_argument("profile", type=Path,
+                         help="Robot/config, e.g. lamp_noodle/laptop, or a YAML path")
         if command == "serve":
+            sub.add_argument("--no-browser", action="store_true", help="Print the URL without opening a tab")
             sub.add_argument("--port", type=int, default=8764)
     args = parser.parse_args()
     try:
@@ -51,13 +59,17 @@ def main():
         if args.command == "capabilities":
             print(json.dumps(LampAdapter("catalog").describe()["operations"], indent=2))
             return
-        robot, providers = load_profile(args.profile, args.robot)
+        robot, providers = load_profile(args.profile)
         if args.command == "check":
             print(json.dumps([p.describe() for p in providers], indent=2))
             return
-        with server(robot, providers, args.port) as host:
-            print(f"READY {robot} on 127.0.0.1:{host.server_address[1]}", flush=True)
-            host.serve_forever()
+        sdk = providers[0].robot
+        with server(robot, providers, args.port, config=args.profile.stem) as host:
+            with viewer(sdk, streams=host.streams) as url:
+                host.viewer_url = url
+                print(f"READY {robot}/{host.config} on 127.0.0.1:{host.server_address[1]}", flush=True)
+                show(url, args.no_browser)
+                host.serve_forever()
     except KeyboardInterrupt:
         pass
     except Exception as exc:

@@ -1,18 +1,16 @@
 """Translate native output tracks into controller claims, without duplicating scores."""
-from ..action_schema import fields, number
+from ..body.aiming import IMAGE_POINT
 from ..capabilities.definitions import Output
 
 
 OUTPUT_RESOURCE = {Output.MOTION: "lamp.motion", Output.LIGHT: "lamp.led"}
 INPUTS = {"aim_light_at": "image-point.v1", "set_light": "light.v1",
           "move_joints": "joint-targets.v1", "greet_person": "greeting-target.v1"}
-IMAGE_POINT = fields({"x": number(0, 1), "y": number(0, 1), "aspect": {"type": "number"}},
-                     required=("x", "y", "aspect"))
 
 
-def operations_for(lamp, names, resources, calibration):
+def operations_for(lamp, names, resources):
     available = {name: cap for name, cap in lamp.capabilities.items()
-                 if name != "stop" and (name != "aim_light_at" or calibration is not None)}
+                 if name != "aim_light_at" or lamp.calibration is not None}
     if names is None:
         names = list(available)
     if not isinstance(names, list) or not all(isinstance(name, str) for name in names):

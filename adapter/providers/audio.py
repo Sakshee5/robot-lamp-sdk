@@ -1,66 +1,31 @@
-"""Adapt mono audio capture and playback to the controller interface."""
-from contextlib import contextmanager
-from threading import Lock
+"""Publish native mono input or playback with the configured sample rate."""
+import numpy as np
 
+from ...robot import Robot
 from ..resources import RESOURCES
+from . import Provider
 
 
-class PlaybackHandle:
-    def __init__(self, playback):
-        self.playback = playback
-
-    def poll(self):
-        status = "completed" if self.playback.done else "running"
-        return {"status": "cancelled" if self.playback.cancelled else status, "result": {}}
-
-    def cancel(self):
-        self.playback.cancel()
-
-
-class AudioSession:
-    def __init__(self, name, device):
-        self.name = name
-        self.method = getattr(device, RESOURCES[name].method)
-        self.closed = False
-        self.lock = Lock()
-
-    def latest(self, stream):
-        if self.closed or self.name != stream or stream != "audio.input":
-            raise ValueError("Inactive or unknown stream")
-        return self.method()
-
-    def start(self, name, arguments):
-        if self.closed or self.name != name or name != "audio.output" or set(arguments) != {"samples"}:
-            raise ValueError("Expected audio.output with samples")
-        with self.lock:
-            return PlaybackHandle(self.method(arguments["samples"]))
-
-
-class AudioAdapter:
-    def __init__(self, robot_id, name, device):
-        if name not in RESOURCES or RESOURCES[name].device not in ("microphone", "speaker"):
+class AudioAdapter(Provider):
+    def __init__(self, robot_id, name, device=None, *, robot=None):
+        spec = RESOURCES.get(name)
+        if spec is None or spec.device not in ("microphone", "speaker"):
             raise ValueError("Unknown audio resource")
-        self.robot_id = robot_id
-        self.name = name
-        self.device = device
-
-    def describe(self):
-        name = self.name
-        result = {"version": 1, "robot_id": self.robot_id, "provider": name,
-                  "resources": [name], "streams": {}, "operations": {}}
-        spec = RESOURCES[name]
+        if robot is None:
+            robot = Robot(body=None, **{spec.device: device})
+        super().__init__(robot_id, robot, spec.device, name)
+        self.resources = [name]
         info = {"sample_rate": self.device.sample_rate, "claims": {name: spec.access}}
         if spec.access == "read":
-            result["streams"][name] = dict(info, output=spec.schema)
+            self.readers[name] = getattr(self.device, spec.method)
+            self.streams[name] = dict(info, output=spec.schema)
         else:
-            result["operations"][name] = dict(info, input=spec.schema, output="empty.v1")
-        return result
+            self.operations[name] = dict(info, input=spec.schema, output="empty.v1")
 
-    @contextmanager
-    def open(self):
-        with self.device.open():
-            session = AudioSession(self.name, self.device)
-            try:
-                yield session
-            finally:
-                session.closed = True
+    def start(self, name, arguments):
+        if set(arguments) != {"samples"}:
+            raise ValueError("Expected audio.output with samples")
+        samples = arguments["samples"]
+        if isinstance(samples, np.ndarray) and samples.dtype != np.float32:
+            raise ValueError("Expected mono float32 audio")
+        return self.device.play(samples)

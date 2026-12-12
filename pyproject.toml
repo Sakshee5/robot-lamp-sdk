@@ -6,23 +6,24 @@ build-backend = "setuptools.build_meta"
 name = "robot-lamp-sdk"
 version = "0.2.0"
 requires-python = ">=3.10,<3.13"
-dependencies = ["numpy>=1.26.4,<2", "opencv-python-headless==4.11.0.86", "pyyaml>=6.0,<7"]
-
-[project.optional-dependencies]
-audio = ["sounddevice>=0.5,<1"]
-realsense = ["pyrealsense2>=2.55,<3"]
+dependencies = ["numpy>=1.26.4,<2", "opencv-python-headless==4.11.0.86", "pyyaml>=6.0,<7",
+                "sounddevice>=0.5,<1", "pyrealsense2>=2.55,<3",
+                "cv2-enumerate-cameras>=1.4,<2; sys_platform == 'win32'"]
 
 [project.scripts]
+noodle = "robot_lamp_sdk.sim.console:main"
 robot = "robot_lamp_sdk.adapter.service:main"
 
 [tool.setuptools]
 packages = [
+    "robot_lamp_sdk.sim", "robot_lamp_sdk.sim.robot",
     "robot_lamp_sdk", "robot_lamp_sdk.body", "robot_lamp_sdk.audio", "robot_lamp_sdk.camera",
     "robot_lamp_sdk.capabilities", "robot_lamp_sdk.capabilities.dances",
     "robot_lamp_sdk.adapter", "robot_lamp_sdk.adapter.providers", "robot_lamp_sdk.adapter.transport",
 ]
-package-dir = { robot_lamp_sdk = "src", "robot_lamp_sdk.adapter" = "adapter" }
+package-dir = { robot_lamp_sdk = "src", "robot_lamp_sdk.adapter" = "adapter", "robot_lamp_sdk.sim" = "sim" }
 
 [tool.setuptools.package-data]
-robot_lamp_sdk = ["models/lamp/*.urdf", "models/lamp/*.png", "models/lamp/assets/*.stl"]
-"robot_lamp_sdk.adapter" = ["profiles/*.yaml"]
+"robot_lamp_sdk.sim" = ["viewer/*.js", "viewer/*.html", "package.json", "package-lock.json"]
+"robot_lamp_sdk.sim.robot" = ["*.urdf", "*.png", "assets/*.stl"]
+"robot_lamp_sdk.adapter" = ["profiles/*/*.yaml"]

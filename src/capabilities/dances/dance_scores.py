@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from ...body.lamp_model import offset_pose
+from ...sim.robot.lamp_model import offset_pose
 from ..definitions import Composition, Output
 
 

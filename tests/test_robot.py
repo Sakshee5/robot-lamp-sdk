@@ -2,10 +2,10 @@ import unittest
 from contextlib import contextmanager
 from threading import Thread
 from time import monotonic, sleep
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from pathlib import Path
 
-from robot_lamp_sdk import Robot
+from robot_lamp_sdk import Calibration, Robot
 from robot_lamp_sdk.adapter import LampAdapter, connect, load_profile
 from robot_lamp_sdk.adapter.service import server
 
@@ -23,10 +23,85 @@ def running(*providers):
 
 
 class RobotTests(unittest.TestCase):
+    def test_repeat_image_aim_preserves_arrival_and_reports_settled_target(self):
+        now = 0.
+        robot = Robot(clock=lambda: now)
+        center = dict(x=.5, y=.5, aspect=4/3)
+        first = robot.execute("aim_light_at", center)
+        self.assertFalse(first["already_at_target"])
+        for step in range(1, 30):
+            now = first["duration_s"] * step / 30
+            again = robot.execute("aim_light_at", center)
+            self.assertAlmostEqual(now + again["duration_s"], first["duration_s"])
+        now = first["duration_s"]
+        settled = robot.state()
+        self.assertIsNone(settled["motion"])
+        repeat = robot.start("aim_light_at", center)
+        self.assertTrue(repeat.receipt["already_at_target"])
+        self.assertEqual(repeat.receipt["duration_s"], 0)
+        self.assertEqual(repeat.poll()["status"], "completed")
+        self.assertEqual(robot.state(), settled)
+        correction = robot.execute("aim_light_at", {**center, "x": .53})
+        self.assertGreater(correction["duration_s"], 0)
+        self.assertLess(correction["duration_s"], .12)
+
+    def test_repeated_relative_aim_rejects_partial_move_at_neck_limit(self):
+        now = 0.
+        robot = Robot(clock=lambda: now)
+        for _ in range(5):
+            now += robot.execute("aim_light_at", dict(right_deg=15, down_deg=0))["duration_s"]
+        before = robot.state()
+        self.assertEqual(before["joints_deg"]["neck.yaw"], -75)
+        with self.assertRaisesRegex(ValueError, "aim_light_at.*neck.yaw"):
+            robot.execute("aim_light_at", dict(right_deg=15, down_deg=5))
+        now += 1
+        self.assertEqual(robot.state(), before)
+
+    def test_unreachable_commands_fail_before_replacing_outputs(self):
+        robot = Robot(clock=lambda: 0)
+        motion = robot.start("aim_light_at", dict(x=.25, y=.6, aspect=16/9))
+        light = robot.start("pulse")
+        before = robot.state()
+        near = dict(x=-.15, y=0, z=.725)
+        for name, args, reason in [
+            ("aim_light_at", dict(right_deg=80, down_deg=0), "neck.yaw"),
+            ("aim_light_at", dict(right_deg=1, down_deg=60), "head.pitch"),
+            ("aim_light_at", near, "emitter"),
+            ("greet_person", {"target": near}, "emitter"),
+            ("aim_light_at", dict(x=-.2, y=0, z=.4), "joint limit"),
+            ("aim_light_at", dict(x=.5, y=.5, aspect=0), "aspect"),
+        ]:
+            with self.subTest(name=name, args=args):
+                with self.assertRaisesRegex(ValueError, f"{name}.*{reason}"):
+                    robot.execute(name, args)
+                self.assertEqual(robot.state(), before)
+                self.assertEqual(motion.poll()["status"], "running")
+                self.assertEqual(light.poll()["status"], "running")
+
+    def test_every_capability_rejects_invalid_arguments_by_name(self):
+        robot = Robot(clock=lambda: 0)
+        before = robot.state()
+        for name in robot.body.capabilities:
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
+                robot.execute(name, {"unknown": 1})
+        self.assertEqual(robot.state(), before)
+
+    def test_unreachable_image_aim_propagates_through_service(self):
+        lamp = LampAdapter("test", clock=lambda: 0, calibration=Calibration(distance_m=.03))
+        with running(lamp) as port:
+            provider, = connect("test", port)
+            with provider.open() as session:
+                nod = session.start("nod", {})
+                with self.assertRaisesRegex(RuntimeError, "aim_light_at.*Unreachable"):
+                    session.start("aim_light_at", dict(x=.5, y=.5, aspect=4/3))
+                self.assertEqual(nod.poll()["status"], "running")
+
     def test_native_api_combines_devices(self):
-        with Robot(camera="demo") as robot:
-            self.assertEqual(robot.camera.latest_frame()[1].shape, (240, 320, 3))
-            robot.execute("nod", {})
+        camera = MagicMock()
+        with Robot(camera=camera) as robot:
+            camera.open.assert_called_once()
+            self.assertIs(robot.camera, camera)
+            robot.execute("nod")
             robot.execute("set_light", {"brightness": .3})
             self.assertEqual(robot.state()["motion"], "nod")
             self.assertEqual(robot.state()["led"]["brightness"], .3)
@@ -37,10 +112,10 @@ class RobotTests(unittest.TestCase):
             config = f"body: {{type: simulated, resources: [lamp.motion], capabilities: [{value}]}}"
             with self.subTest(value=value), patch.object(Path, "read_text", return_value=config):
                 with self.assertRaises(ValueError):
-                    load_profile("test.yaml", "test")
+                    load_profile("test/test.yaml")
         config = "body: {type: simulated, resources: [lamp.led], capabilities: [blink]}"
         with patch.object(Path, "read_text", return_value=config):
-            _, (lamp,) = load_profile("test.yaml", "test")
+            _, (lamp,) = load_profile("test/test.yaml")
         self.assertEqual(set(lamp.describe()["operations"]), {"blink"})
         self.assertFalse(lamp.describe()["streams"])
         with lamp.open() as session:
@@ -49,7 +124,7 @@ class RobotTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 session.start("pulse", {})
 
-    def test_remote_independent_handles_and_cross_client_exclusion(self):
+    def test_remote_restarts_and_cross_client_replacement(self):
         clock = 0
         lamp = LampAdapter("test", clock=lambda: clock)
         self.assertEqual(lamp.operations["dance_gangnam"]["claims"],
@@ -57,18 +132,21 @@ class RobotTests(unittest.TestCase):
         with running(lamp) as port:
             provider, = connect("test", port)
             with provider.open() as a, provider.open() as b:
+                first = a.start("nod", {})
                 nod = a.start("nod", {})
+                self.assertEqual(first.poll()["status"], "cancelled")
                 blink = a.start("blink", {})
                 self.assertEqual(b.latest("lamp.state")[1]["motion"], "nod")
-                with self.assertRaisesRegex(RuntimeError, "busy"):
-                    b.start("spin", {})
+                spin = b.start("spin", {})
                 nod.cancel()
+                self.assertEqual(nod.poll()["status"], "cancelled")
+                self.assertEqual(spin.poll()["status"], "running")
+                self.assertEqual(a.latest("lamp.state")[1]["motion"], "spin")
                 self.assertEqual(blink.poll()["status"], "running")
-                with self.assertRaisesRegex(RuntimeError, "busy"):
-                    b.start("dance_gangnam", {})
-                blink.cancel()
                 dance = b.start("dance_gangnam", {})
-                nod.cancel()
+                blink.cancel()
+                self.assertEqual(blink.poll()["status"], "cancelled")
+                self.assertEqual(spin.poll()["status"], "cancelled")
                 self.assertEqual(dance.poll()["status"], "running")
                 clock = 120
                 self.assertEqual(dance.poll()["status"], "completed")
@@ -76,15 +154,33 @@ class RobotTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     b.start("set_light", {"brightness": 5})
 
+    def test_partial_replacement_and_stop(self):
+        with running(LampAdapter("test", clock=lambda: 0)) as port:
+            provider, = connect("test", port)
+            with provider.open() as a, provider.open() as b:
+                dance = a.start("dance_gangnam", {})
+                nod = b.start("nod", {})
+                self.assertEqual(dance.poll()["status"], "running")
+                self.assertEqual(b.latest("lamp.state")[1]["light_effect"], "dance_gangnam")
+                dance.cancel()
+                self.assertEqual(dance.poll()["status"], "cancelled")
+                self.assertIsNone(b.latest("lamp.state")[1]["light_effect"])
+                self.assertEqual(b.latest("lamp.state")[1]["motion"], "nod")
+                blink = b.start("blink", {})
+                self.assertEqual(a.start("stop", {}).poll()["status"], "completed")
+                self.assertEqual(nod.poll()["status"], "cancelled")
+                self.assertEqual(blink.poll()["status"], "cancelled")
+
     def test_disconnect_cancels_only_that_clients_outputs(self):
         with running(LampAdapter("test", clock=lambda: 0)) as port:
             provider, = connect("test", port)
             with provider.open() as a:
-                blink = a.start("blink", {})
                 with provider.open() as b:
-                    b.start("nod", {})
+                    b.start("dance_gangnam", {})
+                    blink = a.start("blink", {})
                 deadline = monotonic() + 2
                 while a.latest("lamp.state")[1]["motion"] and monotonic() < deadline:
                     sleep(.01)
                 self.assertIsNone(a.latest("lamp.state")[1]["motion"])
+                self.assertEqual(a.latest("lamp.state")[1]["light_effect"], "blink")
                 self.assertEqual(blink.poll()["status"], "running")

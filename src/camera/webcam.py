@@ -8,8 +8,27 @@ from time import monotonic
 import cv2
 
 
+def default_webcam():
+    """Match the DirectShow index used by OpenCV, even after USB devices change order."""
+    if sys.platform != "win32":
+        return 0
+    from cv2_enumerate_cameras import enumerate_cameras
+
+    candidates = []
+    for camera in enumerate_cameras(cv2.CAP_DSHOW):
+        name = camera.name.casefold()
+        if any(tag in name for tag in ("realsense", "depth", "infrared", "virtual")) or "ir" in name.split():
+            continue
+        if any(tag in name for tag in ("integrated", "built-in", "built in", "internal")):
+            return camera.index
+        candidates.append(camera.index)
+    if candidates:
+        return candidates[0]
+    raise RuntimeError("No webcam found. Select a camera with --index or use --camera realsense.")
+
+
 class Camera:
-    def __init__(self, device):
+    def __init__(self, device=None):
         self.device = device
         self.lock = Lock()
         self.latest = None
@@ -22,7 +41,8 @@ class Camera:
             raise ValueError("camera already has a session owner")
         linux = sys.platform.startswith("linux")
         backend = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_V4L2 if linux else cv2.CAP_ANY
-        capture = cv2.VideoCapture(self.device, backend)
+        device = default_webcam() if self.device is None else self.device
+        capture = cv2.VideoCapture(device, backend)
         self.opened = True
         stop, first_frame = Event(), Event()
 
@@ -50,10 +70,10 @@ class Camera:
         worker = Thread(target=read_frames, name="webcam")
         try:
             if not capture.isOpened():
-                raise RuntimeError(f"cannot open webcam {self.device}")
+                raise RuntimeError(f"cannot open webcam {device}")
             worker.start()
             if not first_frame.wait(5):
-                raise RuntimeError(f"no frame from webcam {self.device}")
+                raise RuntimeError(f"no frame from webcam {device}")
             if self.latest is None:
                 raise RuntimeError(self.error)
             yield self
@@ -65,7 +85,7 @@ class Camera:
             self.opened = False
             with self.lock:
                 self.latest = None
-                self.error = f"webcam {self.device} is unavailable"
+                self.error = f"webcam {device} is unavailable"
 
     def latest_frame(self):
         """Return the capture time and shared BGR frame. Consumers must treat it as read-only."""

@@ -1,0 +1,20 @@
+body:
+  type: simulated
+  resources:
+    - lamp.motion
+    - lamp.led
+    - lamp.state
+  capabilities: all
+
+camera:
+  type: webcam
+  resources:
+    - camera.rgb
+
+microphone:
+  sample_rate: 48000
+  resources: [audio.input]
+
+speaker:
+  sample_rate: 48000
+  resources: [audio.output]

@@ -1,19 +1,21 @@
 """Serve the whole robot over loopback. Each connection owns its operation handles."""
-from contextlib import suppress
+from collections import OrderedDict
+import logging
 from select import select
 from socketserver import StreamRequestHandler, ThreadingTCPServer
-from threading import Event, Lock
+from threading import Event
 
-from .wire import receive, send
+from .wire import MAX_REPLY, receive, send
 
 
 class RobotServer(ThreadingTCPServer):
     def __init__(self, robot, port):
         self.robot = robot
+        self.config = None
+        self.viewer_url = None
         self.streams = {}
         self.manifests = []
         self.operations = {}
-        self.command_lock = Lock()
         self.closing = Event()
         super().__init__(("127.0.0.1", port), Handler)
 
@@ -25,60 +27,96 @@ class RobotServer(ThreadingTCPServer):
 class Handler(StreamRequestHandler):
     wbufsize = 65536
     timeout = 3
+    receipt_limit = 128
 
     def handle(self):
         self.running = {}
+        self.finished = OrderedDict()
         self.sequence = 0
         try:
             while not self.server.closing.is_set():
                 if not select([self.request], [], [], .2)[0]:
+                    self.reap()
                     continue
                 request, arrays = receive(self.rfile)
                 try:
                     reply, buffers = self.dispatch(request, arrays)
                 except Exception as exc:
                     reply, buffers = {"error": str(exc)}, ()
-                send(self.wfile, reply, buffers)
+                self.reap()
+                send(self.wfile, reply, buffers, limit=MAX_REPLY)
         except (OSError, EOFError, ValueError, TypeError):
             return
         finally:
-            with self.server.command_lock:
-                for handle in self.running.values():
-                    with suppress(Exception):
-                        handle.cancel()
+            for handle in self.running.values():
+                try:
+                    handle.cancel()
+                except Exception:
+                    logging.exception("Operation cleanup failed on disconnect")
+
+    @staticmethod
+    def poll_handle(handle):
+        # A device can fail between requests. Retain the error for its owner
+        # without dropping the connection or cancelling unrelated operations.
+        try:
+            return handle.poll()
+        except Exception as exc:
+            error = str(exc) or type(exc).__name__
+            try:
+                handle.cancel()
+            except Exception as cleanup:
+                error += f" (cleanup failed: {cleanup})"
+            return {"status": "failed", "error": error}
+
+    def reap(self):
+        """Release native handles even if a client never polls them."""
+        for key, handle in tuple(self.running.items()):
+            state = self.poll_handle(handle)
+            if state["status"] != "running":
+                del self.running[key]
+                self.finished[key] = state
+                if len(self.finished) > self.receipt_limit:
+                    self.finished.popitem(last=False)
 
     def dispatch(self, request, arrays):
         if request.get("robot_id") != self.server.robot:
             raise ValueError("Robot namespace mismatch")
+        if request.get("config") is not None and request["config"] != self.server.config:
+            raise ValueError(f"Profile mismatch: serving {self.server.robot}/{self.server.config}, "
+                             f"requested {self.server.robot}/{request['config']}")
         action = request["action"]
         if action == "describe":
-            return {"providers": self.server.manifests}, ()
+            return {"providers": self.server.manifests, "config": self.server.config,
+                    "viewer_url": self.server.viewer_url}, ()
         name = request["name"]
         if action == "latest":
             stamp, payload = self.server.streams[name].latest(name)
             if isinstance(payload, dict):
                 return {"timestamp": stamp, "state": payload}, ()
             return {"timestamp": stamp}, payload if isinstance(payload, tuple) else (payload,)
-        # Claim checks, starts and cancellation must be atomic across clients.
-        with self.server.command_lock:
-            if action == "start":
-                arguments = request["arguments"]
-                if name == "audio.output":
-                    if len(arrays) != 1 or arrays[0].ndim != 1 or arrays[0].dtype.str != "<f4":
-                        raise ValueError("Expected mono float32 audio")
-                    arguments = {"samples": arrays[0]}
-                handle = self.server.operations[name].start(name, arguments)
-                self.sequence += 1
-                key = self.sequence
-                self.running[key] = handle
-            elif action in ("poll", "cancel"):
-                key = request["handle"]
-                handle = self.running[key]
-                if action == "cancel":
-                    handle.cancel()
-            else:
-                raise ValueError("Unknown robot command")
-            state = handle.poll()
-            if state["status"] != "running":
-                del self.running[key]
-            return {"handle": key, "state": state}, ()
+        if action == "start":
+            arguments = request["arguments"]
+            keys = request.get("array_keys", [])
+            if (not isinstance(arguments, dict) or not isinstance(keys, list) or len(keys) != len(arrays)
+                    or len(set(keys)) != len(keys) or arguments.keys() & set(keys)):
+                raise ValueError("Invalid operation arguments")
+            arguments.update(zip(keys, arrays))
+            handle = self.server.operations[name].start(name, arguments)
+            self.sequence += 1
+            key = self.sequence
+            self.running[key] = handle
+        elif action in ("poll", "cancel"):
+            key = request["handle"]
+            if key in self.finished:
+                return {"handle": key, "state": self.finished.pop(key)}, ()
+            if key not in self.running:
+                raise ValueError("Unknown or expired operation handle")
+            handle = self.running[key]
+            if action == "cancel":
+                handle.cancel()
+        else:
+            raise ValueError("Unknown robot command")
+        state = self.poll_handle(handle)
+        if state["status"] != "running":
+            del self.running[key]
+        return {"handle": key, "state": state}, ()

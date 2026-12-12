@@ -2,7 +2,7 @@
 
 from random import choice, uniform
 
-from ..body.lamp_model import offset_pose
+from ..sim.robot.lamp_model import offset_pose
 from ..body.timeline import Timeline
 from .definitions import Composition, Output
 

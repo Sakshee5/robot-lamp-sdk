@@ -1,6 +1,6 @@
 """Composed lamp capabilities built from timed motion and brightness targets."""
 
-from ..body.lamp_model import NEUTRAL_POSE_DEG
+from ..sim.robot.lamp_model import NEUTRAL_POSE_DEG
 from .dances.dance_scores import STAYIN_ALIVE, UPTOWN_FUNK
 from .dances.gangnam import gangnam_bounce, gangnam_lights
 from .definitions import Composition, Output

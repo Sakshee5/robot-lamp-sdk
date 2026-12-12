@@ -33,9 +33,3 @@ class Capability:
     outputs: tuple[Output, ...]
     # Execute under the lamp lock and return the absolute finish time.
     execute: Callable[[dict, float], float]
-
-    def active(self, state):
-        return any(state[output.value] is not None for output in self.outputs)
-
-    def freeze(self, lamp):
-        lamp.freeze(motion=Output.MOTION in self.outputs, light=Output.LIGHT in self.outputs)

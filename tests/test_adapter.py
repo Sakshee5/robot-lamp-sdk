@@ -1,6 +1,7 @@
 import json
 import unittest
 
+from robot_lamp_sdk import Calibration, Robot
 from robot_lamp_sdk.adapter import LampAdapter
 
 
@@ -10,9 +11,13 @@ class TestAdapter(unittest.TestCase):
         sdk = LampAdapter("test", clock=lambda: now)
         json.dumps(sdk.describe())
         with sdk.open() as session:
+            first = session.start("nod", {})
+            now = .2
+            pose = session.latest("lamp.state")[1]["joints_deg"]
             a = session.start("nod", {})
-            with self.assertRaises(RuntimeError):
-                session.start("nod", {})
+            self.assertEqual(session.latest("lamp.state")[1]["joints_deg"], pose)
+            self.assertEqual(first.poll()["status"], "cancelled")
+            first.cancel()
             self.assertEqual(a.poll()["status"], "running")
             now = 20
             self.assertEqual(a.poll()["status"], "completed")
@@ -23,5 +28,68 @@ class TestAdapter(unittest.TestCase):
         with self.assertRaises(ValueError):
             session.start("nod", {})
 
+    def test_replacement_matches_interactive_robot(self):
+        now = 0.
+        adapter = LampAdapter("test", clock=lambda: now)
+        with Robot() as robot, adapter.open() as session:
+            robot.body.clock = lambda: now
+            for now, name, args in [
+                (0., "nod", {}), (.2, "nod", {}), (.3, "blink", {}),
+                (.4, "spin", {}), (.5, "dance_gangnam", {}), (.7, "nod", {}),
+                (.8, "set_light", {"brightness": .4}), (1., "stop", {}),
+            ]:
+                with self.subTest(action=name, time=now):
+                    receipt = robot.execute(name, args)
+                    self.assertEqual(session.start(name, args).poll()["result"], receipt)
+                    self.assertEqual(session.latest("lamp.state")[1], robot.state())
+
+    def test_invalid_command_does_not_interrupt_playback(self):
+        with LampAdapter("test", clock=lambda: 0).open() as session:
+            nod = session.start("nod", {})
+            with self.assertRaises(ValueError):
+                session.start("move_joints", {"joints": {"unknown": 1}})
+            self.assertEqual(nod.poll()["status"], "running")
+            nod.cancel()
+            self.assertIsNone(session.latest("lamp.state")[1]["motion"])
+
+    def test_finished_playback_is_not_retroactively_cancelled(self):
+        now = 0
+        with LampAdapter("test", clock=lambda: now).open() as session:
+            first = session.start("nod", {})
+            now = 10
+            second = session.start("nod", {})
+            first.cancel()
+            self.assertEqual(first.poll()["status"], "completed")
+            self.assertEqual(second.poll()["status"], "running")
+
     def test_no_calibration(self):
         self.assertNotIn("aim_light_at", LampAdapter("test", calibration=None).describe()["operations"])
+
+    def test_native_and_served_commands_share_playback_and_calibration(self):
+        calibration = Calibration(distance_m=.8)
+        robot = Robot(clock=lambda: 0, calibration=calibration)
+        adapter = LampAdapter("test", robot=robot)
+        point = dict(x=.3, y=.5, aspect=1.5)
+        with adapter.open() as session:
+            first = robot.start("nod")
+            aim = session.start("aim_light_at", point)
+            self.assertEqual(first.poll()["status"], "cancelled")
+            target = robot.state()["aim_target"]
+            for key, value in calibration.project(**point).items():
+                self.assertEqual(target[key], value)
+            robot.execute("nod")
+            aim.cancel()
+            self.assertEqual(aim.poll()["status"], "cancelled")
+            self.assertEqual(session.latest("lamp.state")[1]["motion"], "nod")
+            last = robot.start("blink")
+        self.assertEqual(last.poll()["status"], "cancelled")
+
+    def test_partial_replacement_finishes_only_remaining_track(self):
+        now = 0.
+        with Robot(clock=lambda: now) as robot:
+            dance = robot.start("dance_gangnam")
+            robot.execute("nod")
+            self.assertEqual(dance.poll()["status"], "running")
+            now = 120.
+            self.assertEqual(dance.poll()["status"], "cancelled")
+            self.assertFalse(robot.body._playing)

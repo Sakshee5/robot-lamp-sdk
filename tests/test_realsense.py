@@ -1,4 +1,4 @@
-"""Verify native driver work without a connected camera or the optional library."""
+"""Verify native driver work without a connected camera or the native library."""
 import unittest
 from threading import Event
 from unittest.mock import MagicMock, call, patch
@@ -56,6 +56,7 @@ class RealSenseTests(unittest.TestCase):
                 depth.get_data.assert_not_called()
                 depth.get_units.assert_not_called()
             if pointcloud:
+                rs.pointcloud.return_value.calculate.assert_not_called()
                 observed, xyz = camera.latest_pointcloud()
                 self.assertEqual(stamp, observed)
                 np.testing.assert_array_equal(xyz, vertices.reshape(color.shape))

@@ -1,10 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {projectBeam} from '../viewer/beam.js';
+import {projectBeam, projectTarget} from '../viewer/beam.js';
 
 const camera = {position: [1, 2, 3], distance: 1, horizontal_fov_deg: 90};
 const towardPlane = {x: -1, y: 0, z: 0};
+
+test('world target projects using the preview aspect and camera pose', () => {
+  const point = {x: 0, y: 2.5, z: 3.25};
+  for (const aspect of [1, 4/3, 16/9]) {
+    const marker = projectTarget(point, camera, aspect);
+    assert.ok(Math.abs(marker.x - .75) < 1e-10);
+    assert.ok(Math.abs(marker.y - (.5 - .125 * aspect)) < 1e-10);
+  }
+  assert.equal(projectTarget({...point, x: 2}, camera, 1), null);
+  assert.equal(projectTarget(null, camera, 1), null);
+});
 
 test('beam projection uses emitter offset and preview aspect', () => {
   const origin = {x: 0.6, y: 2.5, z: 3.25};

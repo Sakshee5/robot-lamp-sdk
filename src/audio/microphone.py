@@ -19,7 +19,12 @@ class Microphone:
         first = Event()
 
         def receive(data, frames, timing, status):
-            self._sample = monotonic(), data[:, 0].copy()
+            try:
+                if status:
+                    raise RuntimeError(str(status))
+                self._sample = monotonic(), data[:, 0].copy()
+            except Exception as exc:
+                self._sample = exc
             first.set()
 
         self._open = True
@@ -29,6 +34,7 @@ class Microphone:
                                        callback=receive):
                 if not first.wait(3):
                     raise RuntimeError("No microphone samples")
+                self.latest_block()
                 yield self
         finally:
             self._open = False
@@ -36,6 +42,8 @@ class Microphone:
 
     def latest_block(self):
         sample = self._sample
+        if isinstance(sample, Exception):
+            raise RuntimeError(f"Microphone capture failed: {sample}") from sample
         if sample is None or monotonic() - sample[0] > 1:
             raise RuntimeError("No recent microphone samples")
         return sample

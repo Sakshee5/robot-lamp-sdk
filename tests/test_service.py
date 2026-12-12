@@ -1,23 +1,26 @@
 import unittest
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Event, Thread
 from unittest.mock import MagicMock, Mock, patch
 
 import numpy as np
 
-from robot_lamp_sdk.camera import Camera, DemoCamera, RealSense
+from robot_lamp_sdk import Robot
+from robot_lamp_sdk.camera import Camera, RealSense
 from robot_lamp_sdk.audio import Microphone, Speaker
 from robot_lamp_sdk.adapter import RESOURCES, AudioAdapter, CameraAdapter, connect, load_profile
 from robot_lamp_sdk.adapter.service import server
+from robot_lamp_sdk.adapter.transport.server import Handler
 
 
-DESK = Path(__file__).resolve().parents[1] / "adapter/profiles/desk.yaml"
+LAPTOP = Path(__file__).resolve().parents[1] / "adapter/profiles/lamp_noodle/laptop.yaml"
 
 
 def load_yaml(config):
     with patch.object(Path, "read_text", return_value=config):
-        return load_profile(DESK, "lamp_noodle")
+        return load_profile(LAPTOP)
 
 
 @contextmanager
@@ -32,7 +35,17 @@ def serving(*providers):
             worker.join()
 
 
-class DepthCamera(DemoCamera):
+class DepthCamera:
+    def __init__(self, clock=lambda: 0.):
+        self.clock = clock
+
+    @contextmanager
+    def open(self):
+        yield self
+
+    def latest_frame(self):
+        return self.clock(), np.zeros((2, 3, 3), np.uint8)
+
     def latest_rgbd(self):
         stamp, bgr = self.latest_frame()
         return stamp, (bgr, np.ones(bgr.shape[:2], np.float32))
@@ -43,26 +56,109 @@ class DepthCamera(DemoCamera):
 
 
 class ServiceTests(unittest.TestCase):
-    def test_desk_serves_the_full_catalog_in_either_namespace(self):
-        for robot in ("lamp_noodle", "lamp_pepper"):
-            with self.subTest(robot=robot), patch.object(RealSense, "open") as opened:
-                namespace, providers = load_profile(DESK, robot)
-                self.assertEqual(namespace, robot)
-                public = set()
-                for provider in providers:
-                    manifest = provider.describe()
-                    self.assertEqual(manifest["robot_id"], robot)
-                    public.update(manifest["resources"])
-                self.assertEqual(public, set(RESOURCES) | {"camera.session"})
-                lamp, camera, mic, speaker = providers
-                self.assertEqual(set(lamp.operations), set(lamp.lamp.capabilities) - {"stop"})
-                self.assertIsInstance(camera.camera, RealSense)
-                self.assertIsInstance(mic.device, Microphone)
-                self.assertIsInstance(speaker.device, Speaker)
-                opened.assert_not_called()
+    def test_laptop_serves_everything_except_depth_products(self):
+        with patch.object(Camera, "open") as opened:
+            namespace, providers = load_profile("lamp_noodle/laptop")
+            self.assertEqual(namespace, "lamp_noodle")
+            public = set()
+            for provider in providers:
+                manifest = provider.describe()
+                self.assertEqual(manifest["robot_id"], namespace)
+                public.update(manifest["resources"])
+            self.assertEqual(public, set(RESOURCES) - {"camera.rgbd", "camera.pointcloud"})
+            lamp, camera, mic, speaker = providers
+            self.assertIsInstance(lamp.robot, Robot)
+            self.assertTrue(all(provider.robot is lamp.robot for provider in providers))
+            self.assertEqual(set(lamp.operations), set(lamp.lamp.capabilities))
+            self.assertIsInstance(camera.camera, Camera)
+            self.assertIsNone(camera.camera.device)
+            self.assertIsInstance(mic.device, Microphone)
+            self.assertIsInstance(speaker.device, Speaker)
+            opened.assert_not_called()
+
+    def test_one_robot_context_for_entire_profile(self):
+        name, providers = load_profile("lamp_noodle/laptop")
+        robot = providers[0].robot
+        with patch.object(Camera, "open") as camera, patch.object(Microphone, "open") as mic, \
+                patch.object(Speaker, "open") as speaker, \
+                patch.object(Robot, "__enter__", autospec=True, side_effect=Robot.__enter__) as enter:
+            with server(name, providers, 0) as host:
+                enter.assert_called_once_with(robot)
+                handle = host.operations["nod"].start("nod", {})
+                self.assertEqual(robot.state()["motion"], "nod")
+                robot.execute("stop")
+                self.assertEqual(handle.poll()["status"], "cancelled")
+            for device in (camera, mic, speaker):
+                device.assert_called_once()
+                device.return_value.__exit__.assert_called_once()
+
+    def test_failed_profile_startup_closes_camera_and_can_retry(self):
+        name, providers = load_profile("lamp_noodle/laptop")
+        with patch.object(Camera, "open") as camera, patch.object(Microphone, "open") as mic, \
+                patch.object(Speaker, "open") as speaker:
+            mic.side_effect = RuntimeError("offline")
+            with self.assertRaisesRegex(RuntimeError, "offline"), server(name, providers, 0):
+                self.fail("Service started despite microphone failure")
+            camera.return_value.__exit__.assert_called_once()
+            speaker.assert_not_called()
+            mic.side_effect = None
+            with server(name, providers, 0) as host:
+                self.assertIn("nod", host.operations)
+            self.assertEqual(camera.return_value.__exit__.call_count, 2)
+
+    def test_large_snapshot_needs_one_request_and_no_raw_transfer(self):
+        source = DepthCamera()
+        pixels = np.random.default_rng(42).integers(0, 256, (480, 640, 3), dtype=np.uint8)
+        source.latest_frame = Mock(return_value=(1., pixels))
+        adapter = CameraAdapter("lamp_noodle", source=source, resources=["camera.rgb"])
+        expected = dict(adapter.robot.capture_frame(pixels).result, timestamp=1.)
+        self.assertGreater(len(expected["data_base64"]), 16384)
+        with serving(adapter) as port:
+            camera, = connect("lamp_noodle", port)
+            with camera.open() as session, patch.object(session.connection, "request",
+                                                       wraps=session.connection.request) as request:
+                with self.assertRaises(ValueError):
+                    session.start("capture_frame", {"frame": pixels})
+                request.assert_not_called()
+                result = session.start("capture_frame", {}).poll()["result"]
+                request.assert_called_once_with("start", "capture_frame", [], arguments={}, array_keys=[])
+                self.assertEqual(result, expected)
+                source.latest_frame.assert_called_once()
+
+    def test_unpolled_operations_are_reaped_and_receipts_bounded(self):
+        from collections import OrderedDict
+        handler = Handler.__new__(Handler)
+        handler.running = {}
+        handler.finished = OrderedDict()
+        now = 0.
+        with Robot(clock=lambda: now) as robot:
+            for key in range(handler.receipt_limit + 10):
+                handler.running[key] = robot.start("nod")
+                handler.reap()
+                self.assertEqual(len(handler.running), 1)
+            self.assertEqual(len(handler.finished), handler.receipt_limit)
+            self.assertEqual(handler.finished[key - 1]["status"], "cancelled")
+            now = 10.
+            handler.reap()
+            self.assertFalse(handler.running)
+            self.assertEqual(handler.finished[key]["status"], "completed")
+
+    def test_parent_folder_selects_robot_independently_of_configuration(self):
+        with TemporaryDirectory() as temp:
+            for robot in ("lamp_noodle", "lamp_pepper"):
+                root = Path(temp) / robot
+                root.mkdir()
+                for name in ("custom", "laptop"):
+                    profile = root / (name + ".yaml")
+                    profile.write_text("camera: {type: webcam, resources: [camera.rgb]}")
+                    namespace, (provider,) = load_profile(profile)
+                    self.assertEqual(namespace, robot)
+                    self.assertEqual(provider.describe()["robot_id"], robot)
+        with self.assertRaises(FileNotFoundError):
+            load_profile("unknown_robot/missing")
 
     def test_profile_discovery_does_not_open_hardware(self):
-        for name, cls in [("demo", DemoCamera), ("webcam", Camera), ("realsense", RealSense)]:
+        for name, cls in [("webcam", Camera), ("realsense", RealSense)]:
             with self.subTest(name=name), patch.object(cls, "open") as opened:
                 robot, (camera,) = load_yaml(f"camera: {{type: {name}, resources: [camera.rgb]}}")
                 self.assertEqual(robot, "lamp_noodle")
@@ -73,7 +169,7 @@ class ServiceTests(unittest.TestCase):
 
     def test_subset_restricts_discovery_and_access(self):
         config = "camera: {type: realsense, resources: [camera.rgbd]}"
-        with patch("robot_lamp_sdk.adapter.profile.RealSense", return_value=DepthCamera()):
+        with patch("robot_lamp_sdk.robot.RealSense", return_value=DepthCamera()):
             _, (camera,) = load_yaml(config)
         self.assertEqual(set(camera.describe()["streams"]), {"camera.rgbd"})
         self.assertEqual(camera.describe()["operations"], {})
@@ -82,7 +178,7 @@ class ServiceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 session.latest("camera.rgb")
             with self.assertRaises(ValueError):
-                session.start("capture_frame", {"frame": None})
+                session.start("capture_frame", {})
         with serving(camera) as port:
             remote, = connect("lamp_noodle", port)
             with remote.open() as session:
@@ -106,7 +202,7 @@ class ServiceTests(unittest.TestCase):
             with self.subTest(selection=selection), self.assertRaises(ValueError):
                 load_yaml(f"camera: {{type: webcam, resources: {selection}}}")
         with self.assertRaisesRegex(ValueError, "robot ID"):
-            load_profile(DESK, "lamp/noodle")
+            load_profile("bad-id/laptop.yaml")
 
     def test_namespace_and_depth(self):
         adapter = CameraAdapter("lamp_noodle", source=DepthCamera(lambda: 12.5),
@@ -126,8 +222,9 @@ class ServiceTests(unittest.TestCase):
                 self.assertEqual(cloud.shape, bgr.shape)
                 np.testing.assert_array_equal(cloud, 1)
 
-    def test_audio_round_trip_and_contention(self):
+    def test_audio_round_trip_and_replacement(self):
         driver = MagicMock()
+        driver.CallbackStop = StopIteration
         samples = np.array([.25, -.5], np.float32)
         def receive(**options):
             options["callback"](samples[:, None], 2, None, None)
@@ -143,20 +240,59 @@ class ServiceTests(unittest.TestCase):
                 args = {"samples": samples}
                 handle = output.start("audio.output", args)
                 self.assertEqual(handle.poll()["status"], "running")
-                with self.assertRaisesRegex(RuntimeError, "busy"):
-                    other.start("audio.output", args)
+                for invalid in ([], .2):
+                    with self.assertRaises(ValueError):
+                        other.start("audio.output", {"samples": invalid})
+                with self.assertRaisesRegex(RuntimeError, "between"):
+                    other.start("audio.output", {"samples": [2.]})
+                self.assertEqual(handle.poll()["status"], "running")
+                next_handle = other.start("audio.output", args)
                 handle.cancel()
                 handle.cancel()
                 self.assertEqual(handle.poll()["status"], "cancelled")
                 driver.OutputStream.return_value.abort.assert_called_once()
-                next_handle = other.start("audio.output", args)
-                driver.OutputStream.call_args.kwargs["finished_callback"]()
+                self.assertEqual(next_handle.poll()["status"], "running")
+                callbacks = driver.OutputStream.call_args.kwargs
+                with self.assertRaises(StopIteration):
+                    callbacks["callback"](np.zeros((2, 1)), 2, None, None)
+                callbacks["finished_callback"]()
                 self.assertEqual(next_handle.poll()["status"], "completed")
-                with self.assertRaisesRegex(RuntimeError, "between"):
-                    output.start("audio.output", {"samples": [2.]})
+
+    def test_early_audio_stop_survives_background_polling_and_keeps_connection(self):
+        driver = MagicMock()
+        speaker = AudioAdapter("lamp_noodle", "audio.output", Speaker())
+        with patch.dict("sys.modules", sounddevice=driver), serving(speaker) as port:
+            provider, = connect("lamp_noodle", port)
+            with provider.open() as output:
+                handle = output.start("audio.output", {"samples": [.5]})
+                driver.OutputStream.call_args.kwargs["finished_callback"]()
+                other = output.start("audio.output", {"samples": [.25]})
+                for _ in range(2):
+                    with self.assertRaisesRegex(RuntimeError, "Speaker playback failed.*stopped"):
+                        handle.poll()
+                self.assertEqual(other.poll()["status"], "running")
+
+    def test_audio_callbacks_propagate_device_errors(self):
+        driver = MagicMock()
+        driver.CallbackAbort = InterruptedError
+        with patch.dict("sys.modules", sounddevice=driver):
+            with Speaker().open() as speaker:
+                handle = speaker.test_tone()
+                status = MagicMock(output_underflow=True)
+                status.__str__.return_value = "output underflow"
+                with self.assertRaises(InterruptedError):
+                    driver.OutputStream.call_args.kwargs["callback"](np.zeros((2, 1)), 2, None, status)
+                with self.assertRaisesRegex(RuntimeError, "output underflow"):
+                    handle.poll()
+            def receive(**options):
+                options["callback"](np.zeros((2, 1)), 2, None, "input overflow")
+                return MagicMock()
+            driver.InputStream.side_effect = receive
+            with self.assertRaisesRegex(RuntimeError, "input overflow"), Microphone().open():
+                self.fail("Microphone did not report capture failure")
 
     def test_startup_failure_releases_previous_devices(self):
-        camera = CameraAdapter.demo("lamp_noodle")
+        camera = CameraAdapter("lamp_noodle", source=DepthCamera(), resources=["camera.rgb"])
         mic = AudioAdapter("lamp_noodle", "audio.input", Mock(open=Mock(side_effect=RuntimeError("offline"))))
         with self.assertRaisesRegex(RuntimeError, "offline"), serving(camera, mic):
             self.fail()
@@ -176,7 +312,7 @@ class ServiceTests(unittest.TestCase):
 
     def test_shutdown_closes_live_connections(self):
         with ExitStack() as clients:
-            with serving(CameraAdapter.demo("lamp_noodle")) as port:
+            with serving(CameraAdapter("lamp_noodle", source=DepthCamera(), resources=["camera.rgb"])) as port:
                 provider, = connect("lamp_noodle", port)
                 session = clients.enter_context(provider.open())
                 session.latest("camera.rgb")
@@ -191,11 +327,11 @@ class ServiceTests(unittest.TestCase):
                 self.assertEqual(set(adapter.describe()["streams"]), {resource})
                 self.assertEqual(adapter.camera.rgbd, rgbd)
                 self.assertEqual(adapter.camera.pointcloud, cloud)
-        _, (_, camera, _, _) = load_profile(DESK, "lamp_noodle")
+        _, (camera,) = load_yaml("camera: {type: realsense, resources: [camera.rgb, camera.rgbd, camera.pointcloud]}")
         self.assertTrue(camera.camera.rgbd and camera.camera.pointcloud)
 
     def test_direct_provider_respects_disabled_outputs(self):
-        source = RealSense()
+        source = RealSense(rgbd=False, pointcloud=False)
         camera = CameraAdapter("lamp_noodle", source=source, resources=["camera.rgb"])
         self.assertEqual(set(camera.describe()["streams"]), {"camera.rgb"})
         with self.assertRaisesRegex(ValueError, "camera.rgbd"):

@@ -2,7 +2,7 @@
 
 ## One robot, one endpoint
 
-A desk lamp can use a simulated body, a physical camera and laptop audio at the same time. The robot service owns these components and advertises them under one ID, such as `lamp_noodle`. A deployment selects components in [one profile](../adapter/profiles/desk.yaml). The controller connects to a single loopback port. No driver needs its own repository, namespace or service.
+A desk lamp can use a simulated body, a physical camera and laptop audio at the same time. The robot service owns these components and advertises them under one ID, such as `lamp_noodle`. A deployment selects components in [one profile](../adapter/profiles/lamp_noodle/laptop.yaml). The controller connects to a single loopback port. No driver needs its own repository, namespace or service.
 
 The [native SDK](../src/) owns device operations. The [adapter](../adapter/) publishes a selection of those operations. The [behavior controller](https://github.com/Sakshee5/robot-behavior-controllers) chooses goals, coordinates work and arbitrates competing behaviors.
 
@@ -14,21 +14,27 @@ Standalone application                     Behavior controller
         │                                    │  loopback
         │                             Robot service
         │                                    │
-        ▼                                    ▼
-Robot or individual drivers         Body, camera and audio providers
-        │                                    │
         └───────────────┬────────────────────┘
+                        ▼
+                   SDK Robot
+                        │
                         ▼
         Lamp, camera, microphone, speaker
 ```
 
 **Rule of thumb** — if you removed the adapter, could another application still use the drivers, move the body and run its gestures? It should. The native modules never import the controller or adapter. Conversely, switching from a webcam to a RealSense should leave a behavior that consumes color frames unchanged.
 
+## Standalone simulation
+
+`uv run noodle` opens a [Python prompt](../sim/console.py) with one live `Robot`, webcam and audio. Both this command and `robot serve` start the [same simulator](../sim/dashboard.py). The read-only web server displays the lamp and sends JPEG previews from the existing camera session. Commands and audio checks stay in Python. The terminal owns the device lifetime.
+
+The simulated body and the viewer use the same [robot model](../sim/robot/). The Python SDK reads joint limits, speeds and arm geometry from the URDF even when running without a viewer. Three.js is only needed to render the model in a browser. The controller embeds the running SDK viewer when the service provides its URL.
+
 ## Resources, capabilities and behaviors
 
 A resource is something an operation can read or control. A capability is an operation the robot knows how to perform. A behavior decides when to use those operations, how to combine them and what to do when something changes.
 
-| Resource | Access | Meaning |
+| Resource | Controller access | Meaning |
 |---|---|---|
 | `lamp.motion` | Exclusive write | Five-joint pose and motion timeline |
 | `lamp.led` | Exclusive write | Brightness, color and timed effects |
@@ -39,7 +45,9 @@ A resource is something an operation can read or control. A capability is an ope
 | `audio.input` | Shared read | Latest mono float32 block, about 20 ms at the declared sample rate |
 | `audio.output` | Exclusive write | Mono float32 samples in [−1, 1] at the declared sample rate |
 
-The [native catalog](../src/capabilities/catalog.py) records which output tracks each capability drives. The [adapter](../adapter/capabilities.py) translates motion to `lamp.motion` and lighting to `lamp.led`. A nod and a blink can overlap. A dance needs both outputs. The profile lists names only. Validation rejects a dance if either resource is missing. The native `stop` freezes both tracks. The controller cancels individual operation handles so it can interrupt one client's motion without stopping another client's light effect.
+The [native catalog](../src/capabilities/catalog.py) records which output tracks each capability drives. The [adapter](../adapter/capabilities.py) translates motion to `lamp.motion` and lighting to `lamp.led` for controller discovery. Profile validation checks that all required outputs exist. Only the controller uses claims to arbitrate requests.
+
+Both SDK launch modes replace each affected output immediately. For example, starting a nod during a dance replaces its motion while the dance lighting continues. The native lamp tracks each output's current playback so an old handle can never cancel its replacement. The dance handle stays running until its remaining lighting ends, then reports `cancelled` because the motion was interrupted. The `stop` command freezes both lamp outputs across clients. Speaker playback replaces earlier audio independently.
 
 A behavior profile can list a published skill such as `nod` directly. More complex behaviors add policy. For example, `acknowledge` borrows motion from `follow_object`, nods three times and returns control. The SDK knows how to nod. The controller decides whether a nod can interrupt another task.
 
@@ -47,31 +55,33 @@ A behavior profile can list a published skill such as `nod` directly. More compl
 
 A mounted camera changes calibration. It does not determine which object to track or how long to wait after losing it. The controller's detector reads `camera.rgb`. The follower selects a track, checks freshness and asks the body to aim. A future onboard tracking loop could become a native capability while target selection and interruption remain controller decisions.
 
-The native lamp accepts base-frame coordinates in metres or angular offsets. The adapter accepts normalized image coordinates and aspect ratio, then projects onto a fixed plane 0.60 m from the simulated camera. This is a desktop approximation. A different camera mount needs its own calibration. Pointing consumes motion even if brightness stays unchanged.
+The native lamp accepts base-frame coordinates in metres, angular offsets or normalized image coordinates with an aspect ratio. The adapter publishes the image-point form for the controller. The SDK's [calibration](../src/body/aiming.py) projects image points onto a plane 0.60 m from the simulated camera. This is a desktop approximation. A different camera mount needs its own calibration. Pointing consumes motion even if brightness stays unchanged.
 
-## Two kinds of profile
+## Matching profiles
 
-The [robot profile](../adapter/profiles/desk.yaml) declares devices, their resources and permitted body capabilities. Each device must list its resources. Omit a device to leave it closed. A new capability added to the SDK remains unavailable in the desk deployment until selected. The built-in demo pairs a simulated body with a synthetic color camera for development.
+The [robot profile](../adapter/profiles/lamp_noodle/laptop.yaml) declares devices, their resources and permitted body capabilities. Each device must list its resources. Omit a device to leave it closed. The laptop profile follows the native lamp catalog with `capabilities: all`. Use a list of names to publish a subset, or omit `capabilities` for no body operations.
 
-A controller profile lists behaviors by name. Its parent folder supplies the robot ID. The controller checks dependencies and schemas against the remote inventory before opening sessions. Switching behavior profiles leaves the robot service running.
+Both repos use the parent folder as the robot ID and the filename stem as the configuration. `lamp_noodle/laptop` selects `adapter/profiles/lamp_noodle/laptop.yaml` in the SDK and `profiles/lamp_noodle/laptop.yaml` in the controller. The controller checks the robot, configuration, dependencies and schemas before opening sessions. Discovery supplies the viewer URL so the controls can embed the running simulator.
 
 The service opens a single capture worker per camera. A color-only RealSense skips depth. RGB-D adds synchronization, alignment and metric conversion. XYZ needs aligned depth even when RGB-D is hidden, and skips the separate metric image in that case. Selecting all three shares one frameset. Each read returns a monotonic timestamp and a sample to treat as read-only. Separate reads may observe different frames. Use the paired RGB-D read for synchronization.
 
-`camera.session` is an internal shared claim. `capture_frame` encodes the exact image whose timestamp the controller checked. Microphone reads can skip blocks. Continuous recording would require buffering.
+For `capture_frame`, the SDK reads the latest buffered image and its timestamp together. The [SDK snapshot encoder](../src/camera/snapshot.py) returns the PNG with that timestamp in one response. The controller checks freshness on receipt. Raw pixels stay in the SDK unless a client explicitly reads the camera stream. Microphone reads can skip blocks. Continuous recording would require buffering.
 
 ## File map
 
 | File or folder | Responsibility |
 |---|---|
-| [src/robot.py](../src/robot.py) | Own the standalone body and optional peripheral lifetimes |
-| [src/body/](../src/body/) | Model geometry, pointing, speed-limited timelines and lamp execution |
-| [src/camera/](../src/camera/) and [src/audio/](../src/audio/) | Device drivers and simulated camera |
+| [src/robot.py](../src/robot.py) | Own the body and peripheral lifetimes for both launch modes |
+| [src/body/](../src/body/) | Pointing, speed-limited timelines and lamp execution |
+| [src/camera/](../src/camera/) and [src/audio/](../src/audio/) | Physical camera and audio drivers |
+| [sim/dashboard.py](../sim/dashboard.py) and [sim/camera_preview.py](../sim/camera_preview.py) | Read-only lamp view and live camera preview |
 | [src/capabilities/](../src/capabilities/) | Primitive actions, gestures, idle movement and synchronized dance scores |
-| [src/models/](../src/models/) and [sim/](../sim/) | URDF and mesh assets, plus the optional Three.js viewer |
+| [sim/robot/](../sim/robot/) | Model geometry, URDF, joint limits and mesh assets |
+| [sim/viewer/](../sim/viewer/) | Three.js scene shared by the standalone viewer and controller dashboard |
 | [adapter/resources.py](../adapter/resources.py) | Public resource names, data formats and access modes |
 | [adapter/profile.py](../adapter/profile.py) | Bind a device selection to a namespace without opening hardware |
-| [adapter/providers/](../adapter/providers/) | Describe streams, start and cancel operations, apply calibration |
-| [adapter/service.py](../adapter/service.py) | Open the selected providers, register them and unwind on failure |
+| [adapter/providers/](../adapter/providers/) | Describe selected streams and translate calls to SDK methods |
+| [adapter/service.py](../adapter/service.py) | Enter the profile's Robot context once and serve its providers |
 | [adapter/transport/](../adapter/transport/) | Discover providers, transfer JSON and bounded NumPy buffers, track per-client operations |
 
-Both processes share a monotonic clock on one trusted computer. The service checks the robot ID on each request. This guards against accidental cross-connections and provides no authentication. It serializes operation requests across clients. Disconnecting cancels that connection's active operations. Stopping the service closes connections before releasing devices.
+Both processes share a monotonic clock on one trusted computer. The service checks the robot ID on each request. This guards against accidental cross-connections and provides no authentication. Each connection retains up to 128 uncollected final states and releases finished playback handles. Disconnecting cancels that connection's active operations. Stopping the service closes connections before releasing devices.

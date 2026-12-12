@@ -5,12 +5,12 @@ from threading import Lock
 
 import numpy as np
 
-from ..providers.camera import Snapshot
-from .wire import receive, send
+from .wire import MAX_REPLY, receive, send
 
 
 class Connection:
-    def __init__(self, robot, file):
+    def __init__(self, robot, file, config):
+        self.config = config
         self.robot = robot
         self.file = file
         self.lock = Lock()
@@ -18,8 +18,8 @@ class Connection:
     def request(self, action, name=None, arrays=(), **fields):
         with self.lock:
             try:
-                send(self.file, {"robot_id": self.robot, "action": action, "name": name, **fields}, arrays)
-                reply, buffers = receive(self.file)
+                send(self.file, {"robot_id": self.robot, "config": self.config, "action": action, "name": name, **fields}, arrays)
+                reply, buffers = receive(self.file, limit=MAX_REPLY)
             except (OSError, EOFError) as exc:
                 self.file.close()
                 raise RuntimeError(f"{self.robot}: robot connection lost") from exc
@@ -33,10 +33,10 @@ class Connection:
 
 
 @contextmanager
-def _connection(robot, port):
+def _connection(robot, port, config):
     with socket.create_connection(("127.0.0.1", port), timeout=3) as sock:
         with sock.makefile("rwb") as file:
-            yield Connection(robot, file)
+            yield Connection(robot, file, config)
 
 
 class RemoteOperation:
@@ -44,6 +44,11 @@ class RemoteOperation:
         self.connection = connection
         self.key = reply["handle"]
         self.state = reply["state"]
+        self._check_error()
+
+    def _check_error(self):
+        if self.state["status"] == "failed":
+            raise RuntimeError(f"{self.connection.robot}: {self.state['error']}")
 
     def _update(self, action):
         if self.state["status"] == "running":
@@ -52,10 +57,13 @@ class RemoteOperation:
 
     def poll(self):
         self._update("poll")
+        self._check_error()
         return self.state
 
     def cancel(self):
-        self._update("cancel")
+        if self.state["status"] == "running":
+            self._update("cancel")
+            self._check_error()
 
 
 class RemoteSession:
@@ -75,25 +83,22 @@ class RemoteSession:
     def start(self, name, arguments):
         if self.connection.file.closed or name not in self.manifest["operations"]:
             raise ValueError("Inactive or unknown operation")
-        # Encode the exact checked image locally. Never re-fetch a newer frame.
-        if name == "capture_frame":
-            if set(arguments) != {"frame"}:
-                raise ValueError("Expected a checked frame")
-            return Snapshot(arguments["frame"])
-        arrays = ()
-        if name == "audio.output":
-            if set(arguments) != {"samples"}:
-                raise ValueError("Expected audio samples")
-            samples = np.asarray(arguments["samples"], dtype="<f4")
-            if samples.ndim != 1 or not samples.size:
-                raise ValueError("Expected a nonempty mono audio block")
-            arrays, arguments = (samples,), {}
-        reply, _ = self.connection.request("start", name, arrays, arguments=arguments)
+        arguments = dict(arguments)
+        schema = self.manifest["operations"][name]["input"]
+        if schema == "empty.v1" and arguments:
+            raise ValueError(f"{name} takes no arguments")
+        if schema == "mono-f32.v1" and "samples" in arguments:
+            arguments["samples"] = np.asarray(arguments["samples"], dtype="<f4")
+        keys = [k for k, v in arguments.items() if isinstance(v, np.ndarray)]
+        arrays = [arguments.pop(k) for k in keys]
+        reply, _ = self.connection.request("start", name, arrays, arguments=arguments, array_keys=keys)
         return RemoteOperation(self.connection, reply)
 
 
 class RemoteProvider:
-    def __init__(self, robot, port, manifest):
+    def __init__(self, robot, port, manifest, config, viewer_url):
+        self.config = config
+        self.viewer_url = viewer_url
         self.robot = robot
         self.port = port
         self.manifest = manifest
@@ -103,13 +108,15 @@ class RemoteProvider:
 
     @contextmanager
     def open(self):
-        with _connection(self.robot, self.port) as connection:
+        with _connection(self.robot, self.port, self.config) as connection:
             if self.manifest not in connection.discover():
                 raise RuntimeError("Robot inventory changed after discovery")
             yield RemoteSession(connection, self.manifest)
 
 
-def connect(robot, port=8764):
+def connect(robot, port=8764, *, config=None):
     """Discover providers in a running namespace without opening physical devices."""
-    with _connection(robot, port) as connection:
-        return [RemoteProvider(robot, port, m) for m in connection.discover()]
+    with _connection(robot, port, config) as connection:
+        reply, _ = connection.request("describe")
+        return [RemoteProvider(robot, port, m, reply["config"], reply["viewer_url"])
+                for m in reply["providers"]]
