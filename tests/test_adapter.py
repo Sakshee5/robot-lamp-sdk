@@ -7,7 +7,7 @@ from hardware_sdk.adapter import CameraAdapter
 
 class TestCamera(unittest.TestCase):
     def test_frame(self):
-        camera = CameraAdapter("test")
+        camera = CameraAdapter.demo("test")
         json.dumps(camera.describe())
         with camera.open() as session:
             _, frame = session.latest("camera.rgb")

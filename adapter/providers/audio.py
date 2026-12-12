@@ -2,7 +2,7 @@
 from contextlib import contextmanager
 from threading import Lock
 
-from .resources import RESOURCES
+from ..resources import RESOURCES
 
 
 class PlaybackHandle:

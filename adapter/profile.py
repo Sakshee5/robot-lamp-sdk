@@ -1,12 +1,12 @@
-"""Load device selections without opening any hardware."""
+"""Bind a profile to a robot without opening devices."""
 import re
 from pathlib import Path
 
 import yaml
 
 from .. import Camera, DemoCamera, Microphone, RealSense, Speaker
-from .audio import AudioAdapter
-from .camera import CameraAdapter
+from .providers.audio import AudioAdapter
+from .providers.camera import CameraAdapter
 from .resources import RESOURCES
 
 
@@ -17,7 +17,7 @@ def _device(options):
     raise ValueError("Expected a device index or name")
 
 
-def _camera(options):
+def _camera(options, resources):
     kind = options.get("type")
     if kind == "demo" and len(options) == 1:
         return DemoCamera()
@@ -28,51 +28,48 @@ def _camera(options):
         serial = options.get("serial")
         if serial is not None and (not isinstance(serial, str) or not serial.strip()):
             raise ValueError("RealSense serial must be a quoted string")
-        return RealSense(serial)
+        return RealSense(serial, rgbd="camera.rgbd" in resources,
+                         pointcloud="camera.pointcloud" in resources)
     raise ValueError("Expected camera type demo, webcam with optional device, or realsense with optional serial")
 
 
+def _resources(device, names):
+    if not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names):
+        raise ValueError(f"{device}.resources must be a nonempty list of names")
+    if len(set(names)) != len(names):
+        raise ValueError(f"Duplicate resource under {device}")
+    for name in names:
+        if name not in RESOURCES:
+            raise ValueError(f"Unknown resource {name}")
+        if RESOURCES[name].device != device:
+            raise ValueError(f"{name} belongs under {RESOURCES[name].device}, got {device}")
+    return names
+
+
 def load_profile(path, robot):
-    """Bind one reusable adapter profile to the requested controller namespace."""
-    path = Path(path)
     if not re.fullmatch("[a-z][a-z0-9_]*", robot):
         raise ValueError("Invalid robot ID")
-    config = yaml.safe_load(path.read_text(encoding="utf8"))
-    if not isinstance(config, dict):
-        raise ValueError("Expected a hardware profile")
-    selection = config.pop("resources", "all")
-    if not config:
+    config = yaml.safe_load(Path(path).read_text(encoding="utf8"))
+    if not isinstance(config, dict) or not config:
         raise ValueError("Expected at least one hardware device")
-    selected = None
-    if selection != "all":
-        if not isinstance(selection, list) or not selection or not all(isinstance(n, str) for n in selection):
-            raise ValueError("Expected resources: all or a nonempty list of resource names")
-        selected = set(selection)
-        if len(selected) != len(selection):
-            raise ValueError("Duplicate resource")
-        for name in selection:
-            if name not in RESOURCES:
-                raise ValueError(f"Unknown resource {name}")
-            if RESOURCES[name].device not in config:
-                raise ValueError(f"{name} requires a configured {RESOURCES[name].device}")
     adapters = []
-    for name, options in config.items():
-        if name not in {spec.device for spec in RESOURCES.values()}:
+    for name, settings in config.items():
+        if name not in ("camera", "microphone", "speaker"):
             raise ValueError(f"Unknown device {name}")
-        names = [key for key, spec in RESOURCES.items()
-                 if spec.device == name and (selected is None or key in selected)]
-        if not names:
-            continue
-        if not isinstance(options, dict):
+        if not isinstance(settings, dict):
             raise ValueError(f"Expected device settings for {name}")
+        options = settings.copy()
+        resources = _resources(name, options.pop("resources", None))
         if name == "camera":
-            adapters.append(CameraAdapter(robot, source=_camera(options), resources=selected))
-        elif name in ("microphone", "speaker") and options.keys() <= {"device", "sample_rate"}:
+            source = _camera(options, resources)
+            adapters.append(CameraAdapter(robot, source=source, resources=resources))
+        else:
+            if options.keys() - {"device", "sample_rate"}:
+                raise ValueError(f"Unknown settings for {name}")
             rate = options.get("sample_rate", 48000)
             if type(rate) is not int or not 8000 <= rate <= 192000:
                 raise ValueError("Expected sample_rate in 8000..192000 Hz")
-            device = Microphone if name == "microphone" else Speaker
-            adapters.append(AudioAdapter(robot, names[0], device(_device(options), rate)))
-        else:
-            raise ValueError(f"Unknown device or settings for {name}")
+            driver = Microphone if name == "microphone" else Speaker
+            resource, = resources
+            adapters.append(AudioAdapter(robot, resource, driver(_device(options), rate)))
     return robot, adapters

@@ -1,8 +1,16 @@
-resources: all
-
 camera:
   type: realsense
+  resources:
+    - camera.rgb
+    - camera.rgbd
+    - camera.pointcloud
+
 microphone:
   sample_rate: 48000
+  resources:
+    - audio.input
+
 speaker:
   sample_rate: 48000
+  resources:
+    - audio.output

@@ -1,4 +1,4 @@
-"""Capture aligned color, metric depth and XYZ from a single RealSense frameset."""
+"""Share one RealSense capture pipeline across the requested image products."""
 from contextlib import contextmanager
 from threading import Event, Thread
 from time import monotonic
@@ -7,8 +7,11 @@ import numpy as np
 
 
 class RealSense:
-    def __init__(self, serial=None):
+    """Capture color and opt into aligned RGB-D or XYZ when needed."""
+    def __init__(self, serial=None, *, rgbd=False, pointcloud=False):
         self.serial = serial
+        self.rgbd = rgbd
+        self.pointcloud = pointcloud
         self._open = False
         self._sample = None
         self._error = None
@@ -25,8 +28,12 @@ class RealSense:
         if self.serial:
             config.enable_device(self.serial)
         config.enable_stream(rs.stream.color, 640, 480, rs.format.bgr8, 30)
-        config.enable_stream(rs.stream.depth, 640, 480, rs.format.z16, 30)
-        align, cloud = rs.align(rs.stream.color), rs.pointcloud()
+        align = None
+        if self.rgbd or self.pointcloud:
+            # XYZ uses the same color pixel grid even without metric depth output.
+            config.enable_stream(rs.stream.depth, 640, 480, rs.format.z16, 30)
+            align = rs.align(rs.stream.color)
+        cloud = rs.pointcloud() if self.pointcloud else None
         stop, ready = Event(), Event()
 
         def capture():
@@ -36,15 +43,20 @@ class RealSense:
                     if not ok:
                         continue
                     stamp = monotonic()
-                    pair = align.process(frames)
-                    color, depth = pair.get_color_frame(), pair.get_depth_frame()
-                    if not color or not depth:
+                    pair = align.process(frames) if align is not None else frames
+                    color = pair.get_color_frame()
+                    depth = pair.get_depth_frame() if align is not None else None
+                    if not color or (align is not None and not depth):
                         continue
                     bgr = np.asanyarray(color.get_data()).copy()
-                    metres = np.asanyarray(depth.get_data()).astype(np.float32)
-                    metres *= depth.get_units()
-                    points = cloud.calculate(depth)
-                    xyz = np.asanyarray(points.get_vertices()).view(np.float32).reshape(bgr.shape).copy()
+                    metres = xyz = None
+                    if self.rgbd:
+                        metres = np.asanyarray(depth.get_data()).astype(np.float32)
+                        metres *= depth.get_units()
+                    if cloud is not None:
+                        points = cloud.calculate(depth)
+                        vertices = np.asanyarray(points.get_vertices()).view(np.float32)
+                        xyz = vertices.reshape(bgr.shape).copy()
                     self._sample = stamp, bgr, metres, xyz
                     ready.set()
             except Exception as exc:
@@ -58,7 +70,7 @@ class RealSense:
         try:
             worker.start()
             if not ready.wait(5):
-                raise RuntimeError("No synchronized RealSense frames")
+                raise RuntimeError("No RealSense frames for the configured streams")
             self._latest()
             yield self
         finally:
@@ -82,9 +94,13 @@ class RealSense:
         return stamp, bgr
 
     def latest_rgbd(self):
+        if not self.rgbd:
+            raise RuntimeError("RGB-D capture is disabled")
         stamp, bgr, depth, _ = self._latest()
         return stamp, (bgr, depth)
 
     def latest_pointcloud(self):
+        if not self.pointcloud:
+            raise RuntimeError("Point cloud capture is disabled")
         stamp, _, _, xyz = self._latest()
         return stamp, xyz

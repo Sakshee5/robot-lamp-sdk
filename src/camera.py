@@ -2,16 +2,12 @@
 
 from contextlib import contextmanager
 from math import sin
-import subprocess
 import sys
 from threading import Event, Lock, Thread
 from time import monotonic
 
 import cv2
 import numpy as np
-
-DEFAULT_CAMERA = "0" if sys.platform == "win32" else "/dev/video0"
-D435_RGB_DEVICE = "Intel(R) RealSense(TM) Depth Camera 435 with RGB Module RGB"
 
 
 class Camera:
@@ -26,40 +22,16 @@ class Camera:
     def open(self):
         if self.opened:
             raise ValueError("camera already has a session owner")
-        device = self.device
-        if isinstance(device, str) and device.isdecimal():
-            device = int(device)
-        windows = sys.platform == "win32"
-        rgb_process = None
-        capture = None
-        if device == "realsense-d435":
-            if not windows:
-                raise ValueError("The realsense-d435 camera selector requires Windows DirectShow")
-            try:
-                rgb_process = subprocess.Popen(
-                    ["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "dshow",
-                     "-video_size", "640x480", "-framerate", "30", "-pixel_format", "yuyv422",
-                     "-i", f"video={D435_RGB_DEVICE}", "-pix_fmt", "bgr24", "-f", "rawvideo", "pipe:1"],
-                    stdout=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW,
-                )
-            except FileNotFoundError as exc:
-                raise RuntimeError("The realsense-d435 camera requires ffmpeg on PATH") from exc
-        else:
-            backend = cv2.CAP_DSHOW if windows else cv2.CAP_V4L2 if sys.platform.startswith("linux") else cv2.CAP_ANY
-            capture = cv2.VideoCapture(device, backend)
+        linux = sys.platform.startswith("linux")
+        backend = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_V4L2 if linux else cv2.CAP_ANY
+        capture = cv2.VideoCapture(self.device, backend)
         self.opened = True
         stop, first_frame = Event(), Event()
 
         def read_frames():
             try:
                 while not stop.is_set():
-                    if rgb_process is not None:
-                        data = rgb_process.stdout.read(640 * 480 * 3)
-                        if len(data) != 640 * 480 * 3:
-                            raise RuntimeError(f"Lost RGB stream from {D435_RGB_DEVICE}")
-                        frame = np.frombuffer(data, dtype=np.uint8).reshape(480, 640, 3)
-                        ok = True
-                    elif not sys.platform.startswith("linux"):
+                    if not linux:
                         ok, frame = capture.read()
                     else:
                         ready, _ = cv2.VideoCapture.waitAny([capture], timeoutNs=250_000_000)
@@ -79,7 +51,7 @@ class Camera:
 
         worker = Thread(target=read_frames, name="webcam")
         try:
-            if capture is not None and not capture.isOpened():
+            if not capture.isOpened():
                 raise RuntimeError(f"cannot open webcam {self.device}")
             worker.start()
             if not first_frame.wait(5):
@@ -89,15 +61,9 @@ class Camera:
             yield self
         finally:
             stop.set()
-            if rgb_process is not None:
-                rgb_process.terminate()
-                rgb_process.wait()
             if worker.ident is not None:
                 worker.join()
-            if rgb_process is not None:
-                rgb_process.stdout.close()
-            else:
-                capture.release()
+            capture.release()
             self.opened = False
             with self.lock:
                 self.latest = None

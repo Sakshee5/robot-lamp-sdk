@@ -1,11 +1,11 @@
-"""One shared camera session. The default source never touches a webcam."""
+"""Expose the selected camera streams and share their capture session."""
 from base64 import b64encode
 from contextlib import contextmanager
 
 import cv2
 
-from .. import Camera, DemoCamera
-from .resources import RESOURCES
+from ... import DemoCamera, RealSense
+from ..resources import RESOURCES
 
 
 class Snapshot:
@@ -38,29 +38,37 @@ class Session:
         return self.readers[stream]()
 
     def start(self, name, arguments):
-        if self.closed or "camera.rgb" not in self.readers or name != "capture_frame" or set(arguments) != {"frame"}:
+        if (self.closed or "camera.rgb" not in self.readers
+                or name != "capture_frame" or set(arguments) != {"frame"}):
             raise ValueError("Expected capture_frame with one checked frame")
         return Snapshot(arguments["frame"])
 
 
 class CameraAdapter:
-    def __init__(self, robot_id, *, device=None, source=None, resources=None):
-        if source is not None and device is not None:
-            raise ValueError("Choose one camera source")
+    def __init__(self, robot_id, *, source, resources):
         self.robot_id = robot_id
-        self.camera = source if source is not None else (DemoCamera() if device is None else Camera(device))
+        self.camera = source
         self.readers = {}
-        for name, spec in RESOURCES.items():
-            if spec.device != "camera" or resources is not None and name not in resources:
-                continue
-            reader = getattr(self.camera, spec.method, None)
-            if callable(reader):
-                self.readers[name] = reader
-            elif resources is not None:
+        for name in resources:
+            spec = RESOURCES.get(name)
+            if spec is None or spec.device != "camera":
+                raise ValueError(f"Unknown camera resource {name}")
+            reader = getattr(source, spec.method, None)
+            if isinstance(source, RealSense) and (
+                (name == "camera.rgbd" and not source.rgbd)
+                or (name == "camera.pointcloud" and not source.pointcloud)
+            ):
+                reader = None
+            if not callable(reader):
                 raise ValueError(f"Selected camera cannot provide {name}")
+            self.readers[name] = reader
         if not self.readers:
             raise ValueError("No supported camera resources")
         self._open = False
+
+    @classmethod
+    def demo(cls, robot_id):
+        return cls(robot_id, source=DemoCamera(), resources=["camera.rgb"])
 
     def describe(self):
         streams = {key: {"output": RESOURCES[key].schema,

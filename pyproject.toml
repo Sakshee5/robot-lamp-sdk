@@ -16,7 +16,12 @@ realsense = ["pyrealsense2>=2.55,<3"]
 hardware = "hardware_sdk.adapter.service:main"
 
 [tool.setuptools]
-packages = ["hardware_sdk", "hardware_sdk.adapter"]
+packages = [
+    "hardware_sdk",
+    "hardware_sdk.adapter",
+    "hardware_sdk.adapter.providers",
+    "hardware_sdk.adapter.transport",
+]
 package-dir = { hardware_sdk = "src", "hardware_sdk.adapter" = "adapter" }
 
 [tool.setuptools.package-data]

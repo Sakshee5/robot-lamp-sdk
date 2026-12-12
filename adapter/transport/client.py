@@ -5,7 +5,7 @@ from threading import Lock
 
 import numpy as np
 
-from .camera import Snapshot
+from ..providers.camera import Snapshot
 from .wire import receive, send
 
 
