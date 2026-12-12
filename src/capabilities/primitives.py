@@ -1,7 +1,7 @@
 """Primitive controls and their model-specific input schemas."""
 
 from robot_lamp_sdk.action_schema import fields, number
-from ..aiming import BASE_POINT
+from ..body.aiming import BASE_POINT
 from .definitions import Capability, Output
 
 

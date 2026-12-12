@@ -4,8 +4,11 @@ from dataclasses import dataclass
 from math import isfinite, radians, tan
 from time import monotonic
 
-from .lamp import Lamp
-from .lamp_model import ARM, LAMP_URDF, VIEW_POSITION, VIEW_TARGET, load_joints
+from ...body.lamp import Lamp
+from ...action_schema import validate
+from ..capabilities import operations_for
+from ..resources import BODY_RESOURCES
+from ...body.lamp_model import ARM, LAMP_URDF, VIEW_POSITION, VIEW_TARGET, load_joints
 
 
 @dataclass(frozen=True)
@@ -52,7 +55,8 @@ class Playback:
 
 
 class Session:
-    def __init__(self, lamp, calibration, operations):
+    def __init__(self, lamp, calibration, operations, streams):
+        self.streams = streams
         self.lamp = lamp
         self.calibration = calibration
         self.operations = operations
@@ -60,7 +64,7 @@ class Session:
         self.closed = False
 
     def latest(self, stream):
-        if self.closed or stream != "lamp.state":
+        if self.closed or stream not in self.streams:
             raise ValueError("Inactive or unknown stream")
         return self.lamp.clock(), self.lamp.state()
 
@@ -72,6 +76,7 @@ class Session:
             if op.poll()["status"] == "running" and claims.keys() & op.claims.keys():
                 raise RuntimeError("Lamp output is busy")
         if name == "aim_light_at":
+            validate(arguments, self.operations[name]["parameters"])
             arguments = self.calibration.project(**arguments)
         handle = Playback(self, name, claims, self.lamp.execute(name, arguments))
         self.active.add(handle)
@@ -79,29 +84,27 @@ class Session:
 
 
 class LampAdapter:
-    def __init__(self, robot_id, *, clock=monotonic, calibration=Calibration()):
+    def __init__(self, robot_id, *, resources=BODY_RESOURCES, capabilities=None,
+                 clock=monotonic, calibration=Calibration()):
         self.robot_id = robot_id
         self.lamp = Lamp(clock)
         self.calibration = calibration
+        self.resources = list(resources)
+        self.operations = operations_for(self.lamp, capabilities, self.resources, calibration)
         self._open = False
 
     def describe(self):
-        operations = {
-            "nod": {"input": "empty.v1", "output": "playback.v1", "claims": {"lamp.motion": "write"}},
-            "set_light": {"input": "light.v1", "output": "playback.v1", "claims": {"lamp.led": "write"}},
-        }
-        if self.calibration:
-            operations["aim_light_at"] = {"input": "image-point.v1", "output": "playback.v1",
-                                          "claims": {"lamp.motion": "write"}}
+        streams = {}
+        if "lamp.state" in self.resources:
+            streams["lamp.state"] = {"output": "lamp-state.v1", "claims": {"lamp.state": "read"}}
         return {"version": 1, "robot_id": self.robot_id, "provider": "lamp",
-                "resources": ["lamp.motion", "lamp.led"], "operations": operations,
-                "streams": {"lamp.state": {"output": "lamp-state.v1", "claims": {}}}}
+                "resources": self.resources, "operations": self.operations, "streams": streams}
 
     @contextmanager
     def open(self):
         if self._open:
             raise RuntimeError("Lamp already open")
-        session = Session(self.lamp, self.calibration, self.describe()["operations"])
+        session = Session(self.lamp, self.calibration, self.operations, self.describe()["streams"])
         self._open = True
         try:
             yield session

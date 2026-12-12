@@ -1,0 +1,40 @@
+body:
+  type: simulated
+  resources:
+    - lamp.motion
+    - lamp.led
+    - lamp.state
+  capabilities:
+    - move_joints
+    - aim_light_at
+    - set_light
+    - nod
+    - stand
+    - neutral
+    - droop
+    - spin
+    - blink
+    - pulse
+    - idle_shift
+    - curious
+    - excited
+    - shy
+    - greet_person
+    - dance_gangnam
+    - dance_uptown_funk
+    - dance_stayin_alive
+
+camera:
+  type: realsense
+  resources:
+    - camera.rgb
+    - camera.rgbd
+    - camera.pointcloud
+
+microphone:
+  sample_rate: 48000
+  resources: [audio.input]
+
+speaker:
+  sample_rate: 48000
+  resources: [audio.output]

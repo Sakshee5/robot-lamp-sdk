@@ -5,7 +5,7 @@ from math import degrees
 from pathlib import Path
 from xml.etree import ElementTree
 
-LAMP_URDF = Path(__file__).resolve().parent / "models" / "lamp" / "dummy_lamp_5dof.urdf"
+LAMP_URDF = Path(__file__).resolve().parents[1] / "models" / "lamp" / "dummy_lamp_5dof.urdf"
 NEUTRAL_POSE_DEG = {"base.yaw": 0, "shoulder.pitch": 24, "elbow.pitch": -56,
                     "neck.yaw": 0, "head.pitch": -14}
 VIEW_POSITION = (-0.99, 1.95, 1.02)

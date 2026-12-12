@@ -1,6 +1,6 @@
 """Horse-riding bounce scored against the local hook excerpt."""
 
-from ..lamp_model import offset_pose
+from ...body.lamp_model import offset_pose
 
 # The vocal pickup ends at the first kick in the excerpt.
 FIRST_KICK_S = 1.55

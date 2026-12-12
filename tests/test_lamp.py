@@ -6,7 +6,7 @@ from unittest.mock import patch
 from robot_lamp_sdk import Lamp
 from robot_lamp_sdk.capabilities.compositions import GESTURES
 from robot_lamp_sdk.capabilities.definitions import Composition, Output
-from robot_lamp_sdk.aiming import aiming_pose
+from robot_lamp_sdk.body.aiming import aiming_pose
 
 
 class LampTest(unittest.TestCase):

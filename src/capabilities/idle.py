@@ -2,8 +2,8 @@
 
 from random import choice, uniform
 
-from ..lamp_model import offset_pose
-from ..timeline import Timeline
+from ..body.lamp_model import offset_pose
+from ..body.timeline import Timeline
 from .definitions import Composition, Output
 
 

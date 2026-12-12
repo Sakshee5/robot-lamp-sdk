@@ -3,7 +3,7 @@
 from functools import partial
 
 from robot_lamp_sdk.action_schema import check_schema, fields
-from ..aiming import BASE_POINT
+from ..body.aiming import BASE_POINT
 from .compositions import GESTURES, LIGHT_EFFECTS
 from .definitions import Capability, Output
 

@@ -3,11 +3,11 @@ import time
 
 from robot_lamp_sdk.action_schema import number, validate
 from .aiming import aiming_pose
-from .capabilities.catalog import build_catalog
-from .capabilities.compositions import greeting
-from .capabilities.definitions import Composition, Output
-from .capabilities.idle import idle_gesture, idle_window
-from .capabilities.primitives import DEFAULT_JOINT_DURATION_S, build_primitives
+from ..capabilities.catalog import build_catalog
+from ..capabilities.compositions import greeting
+from ..capabilities.definitions import Composition, Output
+from ..capabilities.idle import idle_gesture, idle_window
+from ..capabilities.primitives import DEFAULT_JOINT_DURATION_S, build_primitives
 from .lamp_model import NEUTRAL_POSE_DEG, load_joints, offset_pose
 from .timeline import Timeline
 

@@ -2,8 +2,8 @@
 
 from dataclasses import dataclass
 
-from ..lamp_model import offset_pose
-from .definitions import Composition, Output
+from ...body.lamp_model import offset_pose
+from ..definitions import Composition, Output
 
 
 @dataclass(frozen=True)
