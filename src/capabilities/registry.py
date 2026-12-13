@@ -7,7 +7,7 @@ from .aim_light_at import AimLightAt
 from .base import BodyCapability
 from ._dance import Dance
 from .capture_frame import CaptureFrame
-from .play_audio import PlayAudio
+from .play_audio import PlayAudio, StreamAudio
 from .blink import Blink
 from .curious import Curious
 from .dance_gangnam import DanceGangnam
@@ -39,6 +39,8 @@ def robot_capabilities(robot):
         commands[CaptureFrame.name] = CaptureFrame()
     if robot.speaker is not None:
         commands[PlayAudio.name] = PlayAudio()
+        if callable(getattr(robot.speaker, "stream", None)):
+            commands[StreamAudio.name] = StreamAudio()
     return commands
 
 

@@ -102,6 +102,14 @@ The [resource definitions](../adapter/resources.py) set the access mode. The [op
 
 For RealSense, set `camera.type` to `realsense`. Selecting only `camera.rgb` skips depth. RGB-D and point clouds share aligned depth from one pipeline. Use [paired reads](understanding_capabilities.md#read-realsense-depth-and-points) for synchronized color and depth.
 
+## Continuous audio
+
+For an ordered microphone, `session.read_since("audio.input", None)` returns a cursor at the live edge and no samples. Pass that cursor back to read all subsequent mono float32 blocks and the next cursor. Readers are independent. The driver keeps 25 blocks (about half a second). An expired cursor raises a buffer overrun. Re-establish a cursor to intentionally skip the gap.
+
+Use `session.start("audio.stream", {})` once for continuous playback. The returned handle accepts `append(samples)` at the advertised sample rate, buffers up to four seconds and renders silence when empty. Call `flush()` to discard queued speech or `cancel()` to stop the stream. A new playback replaces the previous stream. These methods work through the loopback service and in-process adapter.
+
+For calibrated greetings, `greet_image` accepts the same image coordinates as `aim_light_at`. The native `greet_person` operation retains its base-frame target. `idle_shift` accepts an optional `duration_s` from 1 to 30 seconds for a bounded movement window.
+
 ## Connect a Python client
 
 With the laptop service running, open a second SDK terminal and run `uv run python`. This example reads a timestamped PNG without starting the controller.

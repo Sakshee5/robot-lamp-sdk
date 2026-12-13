@@ -4,6 +4,7 @@ from threading import Lock
 
 import numpy as np
 
+from ...body.aiming import camera_point
 from ...camera import RealSense
 from ...robot import Robot
 from ...utils.validation import validate
@@ -36,6 +37,12 @@ class Session:
             raise ValueError("Inactive or unknown stream")
         self._require(self.provider.streams[stream]["claims"])
         return self.provider.readers[stream]()
+
+    def read_since(self, stream, cursor):
+        if self.closed or stream not in self.provider.streams or not self.provider.streams[stream].get("ordered"):
+            raise ValueError("Inactive or unordered stream")
+        self._require(self.provider.streams[stream]["claims"])
+        return self.provider.robot.microphone.read_since(cursor)
 
     def start(self, name, arguments):
         if self.closed or name not in self.provider.operations or not isinstance(arguments, dict):
@@ -73,6 +80,8 @@ class RobotAdapter:
                     info["role"] = "state"
                 elif key == "audio.input":
                     info["sample_rate"] = device.sample_rate
+                    if callable(getattr(device, "read_since", None)):
+                        info["ordered"] = True
                 self.streams[key] = info
         if not self.resources:
             raise ValueError("No supported robot resources")
@@ -101,8 +110,11 @@ class RobotAdapter:
             samples = arguments.get("samples")
             if isinstance(samples, np.ndarray) and samples.dtype != np.float32:
                 raise ValueError("Expected mono float32 audio")
-        elif name == "aim_light_at":
+        elif name in ("aim_light_at", "greet_image"):
             validate(arguments, info["parameters"], f"{name} arguments")
+            if name == "greet_image":
+                image = camera_point(self.robot, arguments, name)
+                arguments = {"target": self.robot.body.calibration.project(**image)}
         return self.robot.start(ROBOT_OPERATIONS[name].native or name, arguments)
 
     @contextmanager

@@ -1,3 +1,4 @@
+from collections import deque
 from contextlib import contextmanager
 from threading import Event, Lock
 
@@ -11,10 +12,23 @@ def test_tone_samples(sample_rate):
     return .05 * np.sin(2 * np.pi * 440 * t) * np.hanning(t.size)
 
 
+def _samples(samples):
+    data = np.array(samples, dtype=np.float32, copy=True)
+    if data.ndim != 1 or not data.size or not np.isfinite(data).all() or np.abs(data).max() > 1:
+        raise ValueError("Expected mono samples between -1 and 1")
+    return data
+
+
 class Playback:
     def __init__(self, settings, samples):
         sd = _driver()
-        self.receipt = {"action": "play_audio", "duration_s": len(samples) / settings["samplerate"]}
+        streaming = samples is None
+        self.receipt = {"action": "stream_audio"} if streaming else {
+            "action": "play_audio", "duration_s": len(samples) / settings["samplerate"]}
+        self._queue = deque() if streaming else None
+        self._queue_lock = Lock()
+        self._queued = 0
+        self._limit = 4 * settings["samplerate"]
         done = Event()
         self._done = done
         self._cancel_lock = Lock()
@@ -28,6 +42,9 @@ class Playback:
                 out.fill(0)
                 if status and (status.output_underflow or status.output_overflow):
                     raise RuntimeError(str(status))
+                if streaming:
+                    self._render(out, frames)
+                    return
                 chunk = samples[position:position + frames]
                 out[:len(chunk), 0] = chunk
                 position += len(chunk)
@@ -38,7 +55,7 @@ class Playback:
                 raise sd.CallbackStop
 
         def finished():
-            if not self.cancelled and self._error is None and position < len(samples):
+            if not self.cancelled and self._error is None and (streaming or position < len(samples)):
                 self._error = RuntimeError("Stream stopped before all samples played")
             done.set()
 
@@ -48,6 +65,35 @@ class Playback:
         except BaseException:
             self._stream.close()
             raise
+
+    def append(self, samples):
+        data = _samples(samples)
+        with self._queue_lock:
+            if self._queue is None or self.cancelled or self.done:
+                raise RuntimeError("No active audio stream")
+            if self._queued + data.size > self._limit:
+                raise BufferError("Speaker buffer full")
+            self._queue.append(data)
+            self._queued += data.size
+
+    def flush(self):
+        with self._queue_lock:
+            if self._queue is None:
+                raise RuntimeError("No audio stream")
+            self._queue.clear()
+            self._queued = 0
+
+    def _render(self, out, frames):
+        offset = 0
+        with self._queue_lock:
+            while self._queue and offset < frames:
+                chunk = self._queue.popleft()
+                count = min(len(chunk), frames - offset)
+                out[offset:offset + count, 0] = chunk[:count]
+                offset += count
+                self._queued -= count
+                if count < len(chunk):
+                    self._queue.appendleft(chunk[count:])
 
     @property
     def done(self):
@@ -63,6 +109,8 @@ class Playback:
         with self._cancel_lock:
             if not self.done:
                 self.cancelled = True
+                if self._queue is not None:
+                    self.flush()
                 self._stream.abort()
                 self._done.set()
 
@@ -104,7 +152,11 @@ class Speaker:
 
     def play(self, samples):
         with self._lock:
-            return self._play(samples)
+            return self._play(_samples(samples))
+
+    def stream(self):
+        with self._lock:
+            return self._play(None)
 
     def stop(self):
         with self._lock:
@@ -114,11 +166,8 @@ class Speaker:
     def _play(self, samples):
         if not self._open:
             raise RuntimeError("Speaker is closed")
-        data = np.array(samples, dtype=np.float32, copy=True)
-        if data.ndim != 1 or not data.size or not np.isfinite(data).all() or np.abs(data).max() > 1:
-            raise ValueError("Expected mono samples between -1 and 1")
         if self._playback:
             self._playback.close()
             self._playback = None
-        self._playback = Playback(self._settings(), data)
+        self._playback = Playback(self._settings(), samples)
         return self._playback

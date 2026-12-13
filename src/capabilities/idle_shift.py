@@ -3,6 +3,7 @@
 from random import choice, uniform
 
 from ..body.timeline import Timeline
+from ..utils.validation import fields, number
 from ..sim.robot.lamp_model import offset_pose
 from .base import BodyCapability
 
@@ -42,6 +43,7 @@ PATTERNS = {
 
 class IdleShift(BodyCapability):
     name = "idle_shift"
+    parameters = fields({"duration_s": number(1, 30)})
     description = "Make a small spontaneous glance, sway, fidget or stretch and settle back."
 
     def __init__(self):
@@ -50,6 +52,8 @@ class IdleShift(BodyCapability):
         self.previous = None
 
     def run(self, body, arguments):
+        if "duration_s" in arguments:
+            return self.play_window(body, arguments["duration_s"])
         return body.play(motion=self._shift(body.pose))
 
     def _shift(self, start):
