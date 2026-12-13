@@ -19,6 +19,21 @@ from robot_lamp_sdk.sim.web import viewer_asset
 
 
 class SimulatorTests(unittest.TestCase):
+    def test_viewer_panels_follow_published_streams(self):
+        for streams, expected in [
+            ([], []),
+            (["lamp.state"], [("stage", "primary")]),
+            (["camera.rgbd"], [("camera", "primary")]),
+            (["camera.rgb", "lamp.state"], [("stage", "primary"), ("camera", "secondary")]),
+        ]:
+            with self.subTest(streams=streams), service.RobotServer("lamp_noodle", 0) as host:
+                host.streams = dict.fromkeys(streams)
+                host.manifests = [{}]
+                service.publish_viewer(host, "http://127.0.0.1:9000/")
+                views = host.manifests[0]["visualizations"]
+                self.assertEqual([(v["viewport"], v["placement"]) for v in views], expected)
+                self.assertTrue(all(v["url"] == host.viewer_url for v in views))
+
     def test_viewer_uses_the_active_camera_calibration(self):
         calibration = Calibration(position=(.1, -.1, .8), distance_m=.8, horizontal_fov_deg=90)
         with Robot(camera=MagicMock(), calibration=calibration) as robot, viewer(robot) as url:

@@ -23,12 +23,13 @@ if (parent !== window) {
     if (data?.type === 'reset-view') return resetView?.();
     if (data?.type !== 'viewer-layout') return;
     document.body.classList.add('embedded');
-    for (const [element, rect] of [[stage, data.stage], [figure, data.camera]]) {
+    const views = data.viewports ?? data; // Older controllers sent the two rectangles at top level.
+    for (const [element, rect] of [[stage, views.stage], [figure, views.camera]]) {
       for (const key of ['top', 'left', 'width', 'height']) {
-        element.style[key] = rect[key] + 'px';
+        element.style[key] = (rect?.[key] ?? 0) + 'px';
       }
     }
-    figure.style.setProperty('--frame-height', data.camera.height + 'px');
+    figure.style.setProperty('--frame-height', (views.camera?.height ?? 0) + 'px');
     caption.textContent = figure.classList.contains('live') ? 'Live' : 'Connecting';
   });
 }

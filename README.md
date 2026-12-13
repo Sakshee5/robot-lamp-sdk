@@ -82,7 +82,7 @@ You can use `--camera none`, `--no-microphone`, and `--no-speaker` independently
 
 Use the [behavior controller](https://github.com/Sakshee5/robot-behavior-controllers) to coordinate actions such as following an object while briefly pausing to nod. The controller runs separately and connects to Noodle through the lamp adapter.
 
-The [laptop profile](adapter/profiles/lamp_noodle/laptop.yaml) uses the webcam, microphone, and speaker. The controller also needs a local YOLO26n ONNX model for object detection. To try the controller without those devices or the model, [create a desk profile](docs/adapter.md#create-a-profile-without-peripherals).
+The [laptop profile](adapter/profiles/lamp_noodle/laptop.yaml) uses the webcam, microphone, and speaker. The controller defaults to a local YOLO26s ONNX model for object detection. To try the controller without those devices or the model, [create a desk profile](docs/adapter.md#create-a-profile-without-peripherals).
 
 Exit the Python prompt and start the laptop service from the SDK directory.
 

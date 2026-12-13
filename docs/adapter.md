@@ -27,14 +27,16 @@ The adapter publishes only the image-point form of `aim_light_at`. It requires R
 ## Connect the behavior controller
 
 1. [Start the laptop service](../README.md#serve-the-laptop-profile) in the SDK terminal. Leave it running.
-2. Open a second terminal in the sibling [behavior_controllers checkout](https://github.com/Sakshee5/robot-behavior-controllers). Its laptop profile needs a local YOLO26n ONNX model at `assets/models/yolo26n.onnx`. If yours is elsewhere, append `--model PATH` to the command below.
+2. Open a second terminal in the sibling [behavior_controllers checkout](https://github.com/Sakshee5/robot-behavior-controllers). Its laptop profile defaults to a local YOLO26s ONNX model at `assets/models/yolo26s.onnx`. If yours is elsewhere, append `--model PATH` to the command below.
 3. Run the controller with the lamp adapter loaded for this session.
 
 ```powershell
 uv run --with-editable ../robot_lamp_sdk behaviors serve lamp_noodle/laptop --adapter lamp
 ```
 
-Open [Behavior controls](http://127.0.0.1:8765/). Place one bottle in view, enter `bottle` as the target, and start following. Try **Acknowledge** while the bottle remains visible. Press Ctrl+C in each terminal to shut down.
+Open [Behavior Studio](http://127.0.0.1:8765/). Place one bottle in view, select `bottle` as the target in **Follow object**, and start following. Try **Acknowledge** while the bottle remains visible. Press Ctrl+C in each terminal to shut down.
+
+The running service publishes a `visualizations` list on its first provider. The dashboard shows the simulator for `lamp.state` and the camera preview for `camera.rgb` or `camera.rgbd`. Either view can fill the main panel alone. With both streams, the SDK renders the scene and camera in a shared iframe to keep the beam projection synchronized. With neither, the dashboard shows controls and traces only.
 
 ### Why are there two profiles?
 

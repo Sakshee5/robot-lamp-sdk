@@ -40,6 +40,22 @@ def server(robot, providers, port, *, config=None):
         yield host
 
 
+def publish_viewer(host, url):
+    """One SDK document keeps the projection and scene synchronized."""
+    views = []
+    if "lamp.state" in host.streams:
+        views.append(dict(id="simulator", title="Simulator", type="embed", placement="primary",
+                          url=url, viewport="stage", icon="box", controls=["reset_view"],
+                          hint="Drag to orbit · Scroll to zoom"))
+    if {"camera.rgb", "camera.rgbd"}.intersection(host.streams):
+        views.append(dict(id="camera", title="Camera preview", type="embed",
+                          placement="secondary" if views else "primary",
+                          url=url, viewport="camera", icon="video"))
+    host.viewer_url = url
+    # The service exposes a single viewer, even when several providers share a robot.
+    host.manifests[0] = dict(host.manifests[0], visualizations=views)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Start devices for one local robot")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -68,7 +84,7 @@ def main():
         sdk = providers[0].robot
         with server(robot, providers, args.port, config=args.profile.stem) as host:
             with viewer(sdk, streams=host.streams) as url:
-                host.viewer_url = url
+                publish_viewer(host, url)
                 print(f"READY {robot}/{host.config} on 127.0.0.1:{host.server_address[1]}", flush=True)
                 print_viewer_url(url)
                 host.serve_forever()
