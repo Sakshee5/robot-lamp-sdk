@@ -47,14 +47,14 @@ Both processes use `lamp_noodle/laptop`. The folder names the robot and the file
 | SDK [`adapter/profiles/lamp_noodle/laptop.yaml`](../adapter/profiles/lamp_noodle/laptop.yaml) | Devices, resources, and operations the robot offers |
 | Controller [`profiles/lamp_noodle/laptop.yaml`](https://github.com/Sakshee5/robot-behavior-controllers/blob/main/profiles/lamp_noodle/laptop.yaml) | Behaviors the controller enables |
 
-To expose a published command such as `nod` as a standalone behavior, add `- nod` to the controller list and restart the controller. The operation must advertise a `parameters` schema. A composed behavior such as `acknowledge` can already call `nod` internally.
+Controller profiles select explicitly registered behaviors. For example, `acknowledge` calls the SDK operation `nod` internally. To expose an operation as a standalone behavior, [declare it in the controller](https://github.com/Sakshee5/robot-behavior-controllers/blob/main/docs/adding-a-behavior.md) and enable it in the controller profile.
 
 ## Create a profile without peripherals
 
 Save this as `adapter/profiles/lamp_noodle/desk.yaml` in the SDK. It exposes the simulated lamp’s state, motion, and light while leaving the camera and audio devices closed.
 
 ```yaml
-capabilities: [nod, blink, set_light]
+capabilities: [nod, neutral, blink, set_light]
 body:
   type: simulated
   resources: [lamp.state, lamp.motion, lamp.led]
@@ -65,13 +65,13 @@ uv run robot check lamp_noodle/desk
 uv run robot serve lamp_noodle/desk
 ```
 
-Open the printed viewer URL. To try the controller without a detector model, create `profiles/lamp_noodle/desk.yaml` in the controller checkout with `[nod, blink]` as its contents. From that checkout, run the following command in a second terminal.
+Open the printed viewer URL. To try the controller without a detector model, create `profiles/lamp_noodle/desk.yaml` in the controller checkout with `[acknowledge, neutral]` as its contents. From that checkout, run the following command in a second terminal.
 
 ```powershell
 uv run --with-editable ../robot_lamp_sdk behaviors serve lamp_noodle/desk --adapter lamp
 ```
 
-Open [Behavior controls](http://127.0.0.1:8765/) and try **Nod** and **Blink** together. They use different outputs.
+Open [Behavior Studio](http://127.0.0.1:8765/) and try **Acknowledge**. Once the nods finish, select **Neutral** to return to the resting pose.
 
 ## Choose what to publish
 
