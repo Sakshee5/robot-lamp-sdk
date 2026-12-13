@@ -76,7 +76,7 @@ The controller's `follow_object` behavior handles detection, tracking and retarg
 
 Type `exit()` to release devices. Closing the browser alone leaves Python running. If the tab doesn't open, follow the URL printed in the terminal.
 
-Use `--index N` to override webcam selection, including an explicit `--index 0`. Use `--camera none`, `--no-microphone` or `--no-speaker` to skip a device. `--no-browser` prints the URL without opening a tab.
+Use `--index N` to override webcam selection, including an explicit `--index 0`. Use `--camera none`, `--no-microphone` or `--no-speaker` to skip a device. To use the interactive prompt without opening a tab, run `uv run noodle --no-browser`.
 
 ## RealSense in the interactive SDK
 
@@ -102,7 +102,9 @@ Exit the interactive prompt before starting the service.
 uv run robot serve lamp_noodle/laptop
 ```
 
-Both commands open one SDK `Robot` and the same read-only simulator. Choose `noodle` for a Python prompt or `robot serve` for local clients on port 8764. The service runs independently of the behavior controller. The [laptop profile](adapter/profiles/lamp_noodle/laptop.yaml) publishes every lamp operation, lamp state, webcam RGB, microphone input and speaker output. It excludes RGB-D and point clouds. Press Ctrl+C to shut down the service.
+`robot serve` listens on port 8764 and prints the read-only simulator URL without opening a browser. The simulator uses a separate, automatically selected port. Open the printed URL directly or use the simulator embedded in the behavior controller dashboard. The service runs independently of the controller. Press Ctrl+C to shut it down.
+
+The [laptop profile](adapter/profiles/lamp_noodle/laptop.yaml) publishes every lamp operation, lamp state, webcam RGB, microphone input and speaker output. It excludes RGB-D and point clouds.
 
 Both launch modes start a valid command immediately. A second `nod` restarts from the current pose. A `blink` continues through a nod. New audio replaces current playback. These rules also apply across service clients. To play two complete nods, wait for the first to finish before starting the next.
 

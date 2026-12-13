@@ -5,7 +5,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import asdict
 from pathlib import Path
 
-from ..sim.dashboard import show, viewer
+from ..sim.dashboard import print_viewer_url, viewer
 from .profile import load_profile
 from .resources import RESOURCES
 from .providers.body import LampAdapter
@@ -49,8 +49,8 @@ def main():
         sub.add_argument("profile", type=Path,
                          help="Robot/config, e.g. lamp_noodle/laptop, or a YAML path")
         if command == "serve":
-            sub.add_argument("--no-browser", action="store_true", help="Print the URL without opening a tab")
-            sub.add_argument("--port", type=int, default=8764)
+            sub.description = "Start the robot service and print the simulator URL without opening a browser."
+            sub.add_argument("--port", type=int, default=8764, help="Robot service port (default: %(default)s)")
     args = parser.parse_args()
     try:
         if args.command == "resources":
@@ -68,7 +68,7 @@ def main():
             with viewer(sdk, streams=host.streams) as url:
                 host.viewer_url = url
                 print(f"READY {robot}/{host.config} on 127.0.0.1:{host.server_address[1]}", flush=True)
-                show(url, args.no_browser)
+                print_viewer_url(url)
                 host.serve_forever()
     except KeyboardInterrupt:
         pass

@@ -1,7 +1,6 @@
 """Read-only simulator for the Python prompt and the robot service."""
 import json
 import mimetypes
-import webbrowser
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
@@ -79,9 +78,7 @@ def viewer(robot, *, streams=None):
             thread.join()
 
 
-def show(url, no_browser):
+def print_viewer_url(url):
     if not viewer_asset("/vendor/three/build/three.module.js") or not viewer_asset("/vendor/urdf-loader/URDFLoader.js"):
         print("3D assets missing. Run npm.cmd --prefix sim ci --ignore-scripts in robot_lamp_sdk and refresh.")
     print(f"Simulator at {url}", flush=True)
-    if not no_browser:
-        webbrowser.open(url)

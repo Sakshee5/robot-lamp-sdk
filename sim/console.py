@@ -1,9 +1,10 @@
 """Open the simulator and a Python prompt on the same SDK robot."""
 import argparse
 import code
+import webbrowser
 
 from ..robot import Robot
-from .dashboard import show, viewer
+from .dashboard import print_viewer_url, viewer
 
 
 def main():
@@ -29,7 +30,9 @@ def main():
         with Robot(camera=None if args.camera == "none" else args.camera,
                    camera_options=options, microphone=not args.no_microphone,
                    speaker=not args.no_speaker) as robot, viewer(robot) as url:
-            show(url, args.no_browser)
+            print_viewer_url(url)
+            if not args.no_browser:
+                webbrowser.open(url)
             code.interact(banner='Try robot.execute("nod") or robot.state(). Type exit() to close Noodle.',
                           local={"robot": robot}, exitmsg="")
     except KeyboardInterrupt:

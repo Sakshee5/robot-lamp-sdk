@@ -1,6 +1,6 @@
 import json
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from time import monotonic
 from unittest.mock import MagicMock, patch
@@ -29,9 +29,19 @@ class SimulatorTests(unittest.TestCase):
             with urlopen(url + "model", timeout=3) as response:
                 self.assertNotIn("webcam", json.load(response))
 
-    def test_serve_opens_profile_in_browser(self):
+    def test_serve_rejects_no_browser_before_loading_devices(self):
+        with patch("sys.argv", ["robot", "serve", "lamp_noodle/laptop", "--no-browser"]), \
+                patch.object(service, "load_profile") as load_profile, \
+                redirect_stderr(StringIO()) as error, self.assertRaises(SystemExit) as exit_code:
+            service.main()
+        self.assertEqual(exit_code.exception.code, 2)
+        self.assertIn("--no-browser", error.getvalue())
+        load_profile.assert_not_called()
+
+    def test_serve_publishes_viewer_without_opening_browser(self):
         def check(host):
             self.assertEqual(host.config, "laptop")
+            self.assertIn(host.viewer_url, output.getvalue())
             with urlopen(host.viewer_url + "info", timeout=3) as response:
                 self.assertEqual(json.load(response), {"lamp": True, "camera": True})
             with urlopen(host.viewer_url + "camera.jpg", timeout=3) as response:
@@ -43,10 +53,10 @@ class SimulatorTests(unittest.TestCase):
         with patch("sys.argv", ["robot", "serve", "lamp_noodle/laptop", "--port", "0"]), \
                 patch.object(Camera, "open") as camera, patch.object(Camera, "latest_frame", side_effect=frame), \
                 patch.object(Microphone, "open"), patch.object(Speaker, "open"), \
-                patch("webbrowser.open") as browser, redirect_stdout(StringIO()), \
+                patch("webbrowser.open") as browser, redirect_stdout(StringIO()) as output, \
                 patch.object(service.RobotServer, "serve_forever", check):
             service.main()
-        browser.assert_called_once()
+        browser.assert_not_called()
         camera.assert_called_once()
 
     def test_viewer_reads_the_same_robot_and_model(self):
@@ -66,6 +76,14 @@ class SimulatorTests(unittest.TestCase):
         self.assertIsNone(viewer_asset("/robot/lamp_model.py"))
         self.assertIsNone(viewer_asset("/robot/../viewer/index.html"))
         self.assertTrue(viewer_asset("/robot/assets/lamp_shade.stl").is_file())
+
+    def test_prompt_opens_printed_viewer_url_by_default(self):
+        with patch("sys.argv", ["noodle", "--camera", "none", "--no-microphone", "--no-speaker"]), \
+                patch("webbrowser.open") as browser, patch.object(console.code, "interact"), \
+                redirect_stdout(StringIO()) as output:
+            console.main()
+        browser.assert_called_once()
+        self.assertIn(browser.call_args.args[0], output.getvalue())
 
     def test_prompt_defaults_and_realsense(self):
         for args, cls in [([], Camera), (["--camera", "realsense"], RealSense)]:
