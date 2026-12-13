@@ -29,14 +29,18 @@ class SimulatorTests(unittest.TestCase):
             with urlopen(url + "model", timeout=3) as response:
                 self.assertNotIn("webcam", json.load(response))
 
-    def test_serve_rejects_no_browser_before_loading_devices(self):
-        with patch("sys.argv", ["robot", "serve", "lamp_noodle/laptop", "--no-browser"]), \
-                patch.object(service, "load_profile") as load_profile, \
-                redirect_stderr(StringIO()) as error, self.assertRaises(SystemExit) as exit_code:
-            service.main()
-        self.assertEqual(exit_code.exception.code, 2)
-        self.assertIn("--no-browser", error.getvalue())
-        load_profile.assert_not_called()
+    def test_launch_commands_reject_no_browser_before_loading_devices(self):
+        for command, args, setup in [
+            (console, ["noodle"], "Robot"),
+            (service, ["robot", "serve", "lamp_noodle/laptop"], "load_profile"),
+        ]:
+            with self.subTest(args=args), patch("sys.argv", [*args, "--no-browser"]), \
+                    patch.object(command, setup) as load, redirect_stderr(StringIO()) as error:
+                with self.assertRaises(SystemExit) as exit_code:
+                    command.main()
+                self.assertEqual(exit_code.exception.code, 2)
+                self.assertIn("--no-browser", error.getvalue())
+                load.assert_not_called()
 
     def test_serve_publishes_viewer_without_opening_browser(self):
         def check(host):
@@ -77,7 +81,7 @@ class SimulatorTests(unittest.TestCase):
         self.assertIsNone(viewer_asset("/robot/../viewer/index.html"))
         self.assertTrue(viewer_asset("/robot/assets/lamp_shade.stl").is_file())
 
-    def test_prompt_opens_printed_viewer_url_by_default(self):
+    def test_prompt_opens_printed_viewer_url_without_devices(self):
         with patch("sys.argv", ["noodle", "--camera", "none", "--no-microphone", "--no-speaker"]), \
                 patch("webbrowser.open") as browser, patch.object(console.code, "interact"), \
                 redirect_stdout(StringIO()) as output:
@@ -87,13 +91,13 @@ class SimulatorTests(unittest.TestCase):
 
     def test_prompt_defaults_and_realsense(self):
         for args, cls in [([], Camera), (["--camera", "realsense"], RealSense)]:
-            with patch("sys.argv", ["noodle", "--no-browser", *args]), \
+            with patch("sys.argv", ["noodle", *args]), \
                     patch.object(cls, "open") as camera, patch.object(Microphone, "open") as mic, \
                     patch.object(Speaker, "open") as speaker, patch("webbrowser.open") as browser, \
                     patch.object(console.code, "interact", side_effect=SystemExit) as prompt, \
                     redirect_stdout(StringIO()), self.assertRaises(SystemExit):
                 console.main()
-            browser.assert_not_called()
+            browser.assert_called_once()
             for device in (camera, mic, speaker):
                 device.assert_called_once()
                 device.return_value.__exit__.assert_called_once()

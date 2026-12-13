@@ -76,7 +76,7 @@ The controller's `follow_object` behavior handles detection, tracking and retarg
 
 Type `exit()` to release devices. Closing the browser alone leaves Python running. If the tab doesn't open, follow the URL printed in the terminal.
 
-Use `--index N` to override webcam selection, including an explicit `--index 0`. Use `--camera none`, `--no-microphone` or `--no-speaker` to skip a device. To use the interactive prompt without opening a tab, run `uv run noodle --no-browser`.
+Use `--index N` to override webcam selection, including an explicit `--index 0`. Use `--camera none`, `--no-microphone` or `--no-speaker` to skip a device. Noodle opens the simulator even when all three devices are disabled.
 
 ## RealSense in the interactive SDK
 

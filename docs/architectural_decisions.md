@@ -26,7 +26,7 @@ Standalone application                     Behavior controller
 
 ## Standalone simulation
 
-`uv run noodle` opens a [Python prompt](../sim/console.py) with one live `Robot`, webcam and audio. Both `noodle` and `robot serve` start the [same simulator](../sim/dashboard.py) and print its URL. Only the interactive prompt opens a browser tab by default. The service publishes the URL to local clients and never launches a browser. The read-only web server displays the lamp and sends JPEG previews from the existing camera session. The terminal owns the device lifetime.
+`uv run noodle` opens a [Python prompt](../sim/console.py) with one live `Robot`, webcam and audio. Both `noodle` and `robot serve` start the [same simulator](../sim/dashboard.py) and print its URL. The interactive prompt always asks the browser to open that URL. The service publishes the URL to local clients and never launches a browser. The read-only web server displays the lamp and sends JPEG previews from the existing camera session. The terminal owns the device lifetime.
 
 The simulated body and the viewer use the same [robot model](../sim/robot/). The Python SDK reads joint limits, speeds and arm geometry from the URDF even when running without a viewer. Three.js is only needed to render the model in a browser. The controller embeds the running SDK viewer when the service provides its URL.
 

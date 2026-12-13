@@ -14,7 +14,6 @@ def main():
     parser.add_argument("--serial", help="RealSense serial number")
     parser.add_argument("--no-microphone", action="store_true")
     parser.add_argument("--no-speaker", action="store_true")
-    parser.add_argument("--no-browser", action="store_true", help="Print the URL without opening a tab")
     args = parser.parse_args()
     if args.index is not None and (args.camera != "webcam" or args.index < 0):
         parser.error("--index requires a webcam and a nonnegative index")
@@ -31,8 +30,7 @@ def main():
                    camera_options=options, microphone=not args.no_microphone,
                    speaker=not args.no_speaker) as robot, viewer(robot) as url:
             print_viewer_url(url)
-            if not args.no_browser:
-                webbrowser.open(url)
+            webbrowser.open(url)
             code.interact(banner='Try robot.execute("nod") or robot.state(). Type exit() to close Noodle.',
                           local={"robot": robot}, exitmsg="")
     except KeyboardInterrupt:
