@@ -9,7 +9,29 @@ const connection = document.querySelector('#connection');
 const motion = document.querySelector('#motion');
 const light = document.querySelector('#light');
 const errorMessage = document.querySelector('#error');
+const caption = document.querySelector('figcaption');
 let aspect;
+let resetView;
+
+// The controller reserves two rectangles in one iframe. Keep the camera,
+// model and beam projection together, without forwarding frames or state.
+if (parent !== window) {
+  const stage = document.querySelector('#stage');
+  const figure = document.querySelector('figure');
+  window.addEventListener('message', ({source, origin, data}) => {
+    if (source !== parent || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) return;
+    if (data?.type === 'reset-view') return resetView?.();
+    if (data?.type !== 'viewer-layout') return;
+    document.body.classList.add('embedded');
+    for (const [element, rect] of [[stage, data.stage], [figure, data.camera]]) {
+      for (const key of ['top', 'left', 'width', 'height']) {
+        element.style[key] = rect[key] + 'px';
+      }
+    }
+    figure.style.setProperty('--frame-height', data.camera.height + 'px');
+    caption.textContent = figure.classList.contains('live') ? 'Live' : 'Connecting';
+  });
+}
 
 async function get(path) {
   const response = await fetch(path);
@@ -36,12 +58,14 @@ async function preview() {
       aspect = image.naturalWidth / image.naturalHeight;
       figure.style.setProperty('--aspect', aspect);
       figure.classList.add('live');
+      if (document.body.classList.contains('embedded') && caption.textContent !== 'Live') caption.textContent = 'Live';
       image.hidden = false;
       message.hidden = true;
       await wait(80);
     } catch (error) {
       aspect = undefined;
       figure.classList.remove('live');
+      if (document.body.classList.contains('embedded')) caption.textContent = 'Offline';
       overlay.hidden = true;
       image.hidden = true;
       message.hidden = false;
@@ -80,6 +104,7 @@ async function scene() {
   const {createScene} = await import('/sim/scene.js');
   const model = await (await get('/model')).json();
   const draw = await createScene(document.querySelector('canvas'), model);
+  resetView = draw.resetView;
   while (true) {
     let state;
     try {

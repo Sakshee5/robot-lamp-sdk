@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 import {projectBeam} from './beam.js';
 import URDFLoader from '/vendor/urdf-loader/URDFLoader.js';
 
@@ -8,13 +9,22 @@ export async function createScene(canvas, model) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x222c32);
-  scene.fog = new THREE.Fog(0x222c32, 3, 8);
+  scene.background = new THREE.Color(0x202832);
+  scene.fog = new THREE.Fog(0x202832, 2.4, 5);
 
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 15);
   camera.up.set(0, 0, 1);
   camera.position.fromArray(model.view.position);
   camera.lookAt(...model.view.target);
+  const controls = new OrbitControls(camera, canvas);
+  controls.target.fromArray(model.view.target);
+  controls.enablePan = false;
+  controls.minZoom = 0.7;
+  controls.maxZoom = 2.5;
+  controls.maxPolarAngle = Math.PI / 2 - 0.05;
+  controls.update();
+  controls.saveState();
+  canvas.addEventListener('dblclick', () => controls.reset());
   scene.add(new THREE.HemisphereLight(0xf2faff, 0x91928c, 1.9));
   const key = new THREE.DirectionalLight(0xfff3dc, 2.2);
   key.position.set(-1, 1, 2.2);
@@ -26,10 +36,15 @@ export async function createScene(canvas, model) {
   scene.add(key);
 
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30),
-    new THREE.MeshStandardMaterial({color: 0x404e52, roughness: 0.93}));
+    new THREE.MeshStandardMaterial({color: 0x343f4d, roughness: 0.93}));
   floor.receiveShadow = true;
   floor.position.z = -0.001;
   scene.add(floor);
+  const grid = new THREE.GridHelper(8, 80, 0x8395a7, 0x8395a7);
+  grid.rotation.x = Math.PI / 2;
+  grid.material.transparent = true;
+  grid.material.opacity = 0.14;
+  scene.add(grid);
 
   const manager = new THREE.LoadingManager();
   let robot;
@@ -56,6 +71,7 @@ export async function createScene(canvas, model) {
 
   function draw() { renderer.render(scene, camera); }
   function resize() {
+    if (!canvas.clientWidth || !canvas.clientHeight) return;
     const aspect = canvas.clientWidth / canvas.clientHeight;
     // Leave headroom for the fully extended disco point.
     const height = Math.max(1.10, 0.90 / aspect);
@@ -70,7 +86,7 @@ export async function createScene(canvas, model) {
   new ResizeObserver(resize).observe(canvas);
   resize();
 
-  return (state, aspect) => {
+  function update(state, aspect) {
     for (const [name, degrees] of Object.entries(state.joints_deg)) {
       robot.setJointValue(model.joints[name], THREE.MathUtils.degToRad(degrees));
     }
@@ -87,5 +103,7 @@ export async function createScene(canvas, model) {
     emitter.getWorldPosition(origin);
     direction.set(1, 0, 0).transformDirection(emitter.matrixWorld);
     return projectBeam(origin, direction, model.webcam, aspect);
-  };
+  }
+  update.resetView = () => controls.reset();
+  return update;
 }
