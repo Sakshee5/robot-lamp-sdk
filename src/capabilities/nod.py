@@ -1,10 +1,9 @@
-from .base import Capability, Output
+from .base import Capability
 
 
 class Nod(Capability):
     name = "nod"
     description = "Dip the shade and lift it back in acknowledgment."
-    outputs = (Output.MOTION,)
 
     def run(self, body, arguments):
         pitch = body.pose["head.pitch"]

@@ -1,7 +1,7 @@
 """Horse-riding bounce scored against the local hook excerpt."""
 
 from ..sim.robot.lamp_model import offset_pose
-from .base import Capability, Output
+from ._dance import Dance
 
 # The vocal pickup ends at the first kick in the excerpt.
 FIRST_KICK_S = 1.55
@@ -36,10 +36,10 @@ def gangnam_lights(start):
     return _horse_steps({"brightness": 0.3}, lambda side: {"brightness": 1.0}, start)
 
 
-class DanceGangnam(Capability):
+class DanceGangnam(Dance):
+    recording = "gangnam-hook.wav"
     name = "dance_gangnam"
     description = "Dance the Gangnam Style hook with bouncing side steps and flashes of light."
-    outputs = (Output.MOTION, Output.LIGHT)
 
     def run(self, body, arguments):
         return body.play(motion=gangnam_bounce(body.pose), light=gangnam_lights(body.light))

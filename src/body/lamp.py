@@ -3,12 +3,11 @@
 import threading
 import time
 
-from ..capabilities.base import Output
 from ..capabilities.registry import build_registry
 from ..sim.robot.lamp_model import NEUTRAL_POSE_DEG, load_joints
 from ..utils.validation import number, validate
 from .aiming import Calibration
-from .playback import Playback, PlaybackContext
+from .playback import Playback, PlaybackContext, Track
 from .timeline import Timeline
 
 
@@ -43,9 +42,9 @@ class Lamp:
 
     def _expire(self, now):
         if now >= self.motion.end:
-            self._playing.pop(Output.MOTION, None)
+            self._playing.pop(Track.MOTION, None)
         if now >= self.light.end:
-            self._playing.pop(Output.LIGHT, None)
+            self._playing.pop(Track.LIGHT, None)
 
     def _interrupt(self, output):
         previous = self._playing.pop(output, None)
@@ -54,12 +53,12 @@ class Lamp:
 
     def _freeze(self, now, motion, light):
         if motion:
-            self._interrupt(Output.MOTION)
+            self._interrupt(Track.MOTION)
             self.aim_target = None
             self.motion = Timeline(self.motion.sample(now), now)
             self.motion_name = None
         if light:
-            self._interrupt(Output.LIGHT)
+            self._interrupt(Track.LIGHT)
             self.light = Timeline(self.light.sample(now), now)
             self.light_name = None
 

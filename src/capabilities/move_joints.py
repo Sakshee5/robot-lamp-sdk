@@ -1,5 +1,5 @@
 from ..utils.validation import fields, number
-from .base import Capability, Output
+from .base import Capability
 
 
 DEFAULT_JOINT_DURATION_S = 0.5
@@ -8,7 +8,6 @@ DEFAULT_JOINT_DURATION_S = 0.5
 class MoveJoints(Capability):
     name = "move_joints"
     description = "Move selected joints to absolute angles in degrees."
-    outputs = (Output.MOTION,)
 
     def __init__(self, joints):
         targets = fields({name: {**number(joint.minimum, joint.maximum),

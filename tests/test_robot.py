@@ -1,4 +1,6 @@
 import unittest
+
+import numpy as np
 from contextlib import contextmanager
 from threading import Thread
 from time import monotonic, sleep
@@ -6,7 +8,7 @@ from unittest.mock import MagicMock, patch
 from pathlib import Path
 
 from robot_lamp_sdk import Calibration, Robot
-from robot_lamp_sdk.adapter import LampAdapter, connect, load_profile
+from robot_lamp_sdk.adapter import RobotAdapter, connect, load_profile
 from robot_lamp_sdk.adapter.service import server
 
 
@@ -22,10 +24,18 @@ def running(*providers):
             worker.join()
 
 
+def simulated(*, width=4, height=3, **options):
+    camera = MagicMock(spec=["open", "latest_frame"])
+    camera.latest_frame.return_value = (0, np.zeros((height, width, 3), np.uint8))
+    speaker = MagicMock(sample_rate=48000)
+    speaker.play.return_value.poll.return_value = {"status": "completed"}
+    return Robot(camera=camera, speaker=speaker, **options)
+
+
 class RobotTests(unittest.TestCase):
     def test_repeat_image_aim_preserves_arrival_and_reports_settled_target(self):
         now = 0.
-        robot = Robot(clock=lambda: now)
+        robot = simulated(clock=lambda: now)
         center = dict(x=.5, y=.5, aspect=4/3)
         first = robot.execute("aim_light_at", center)
         self.assertFalse(first["already_at_target"])
@@ -58,7 +68,7 @@ class RobotTests(unittest.TestCase):
         self.assertEqual(robot.state(), before)
 
     def test_unreachable_commands_fail_before_replacing_outputs(self):
-        robot = Robot(clock=lambda: 0)
+        robot = simulated(width=16, height=9, clock=lambda: 0)
         motion = robot.start("aim_light_at", dict(x=.25, y=.6, aspect=16/9))
         light = robot.start("pulse")
         before = robot.state()
@@ -79,15 +89,15 @@ class RobotTests(unittest.TestCase):
                 self.assertEqual(light.poll()["status"], "running")
 
     def test_every_capability_rejects_invalid_arguments_by_name(self):
-        robot = Robot(clock=lambda: 0)
+        robot = simulated(clock=lambda: 0)
         before = robot.state()
-        for name in robot.body.capabilities:
+        for name in robot.capabilities:
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
                 robot.execute(name, {"unknown": 1})
         self.assertEqual(robot.state(), before)
 
     def test_unreachable_image_aim_propagates_through_service(self):
-        lamp = LampAdapter("test", clock=lambda: 0, calibration=Calibration(distance_m=.03))
+        lamp = RobotAdapter("test", robot=simulated(clock=lambda: 0, calibration=Calibration(distance_m=.03)))
         with running(lamp) as port:
             provider, = connect("test", port)
             with provider.open() as session:
@@ -126,9 +136,9 @@ class RobotTests(unittest.TestCase):
 
     def test_remote_restarts_and_cross_client_replacement(self):
         clock = 0
-        lamp = LampAdapter("test", clock=lambda: clock)
+        lamp = RobotAdapter("test", robot=simulated(clock=lambda: clock))
         self.assertEqual(lamp.operations["dance_gangnam"]["claims"],
-                         {"lamp.led": "write", "lamp.motion": "write"})
+                         {"lamp.led": "write", "lamp.motion": "write", "audio.output": "write"})
         with running(lamp) as port:
             provider, = connect("test", port)
             with provider.open() as a, provider.open() as b:
@@ -155,7 +165,7 @@ class RobotTests(unittest.TestCase):
                     b.start("set_light", {"brightness": 5})
 
     def test_partial_replacement_and_stop(self):
-        with running(LampAdapter("test", clock=lambda: 0)) as port:
+        with running(RobotAdapter("test", robot=simulated(clock=lambda: 0))) as port:
             provider, = connect("test", port)
             with provider.open() as a, provider.open() as b:
                 dance = a.start("dance_gangnam", {})
@@ -172,7 +182,7 @@ class RobotTests(unittest.TestCase):
                 self.assertEqual(blink.poll()["status"], "cancelled")
 
     def test_disconnect_cancels_only_that_clients_outputs(self):
-        with running(LampAdapter("test", clock=lambda: 0)) as port:
+        with running(RobotAdapter("test", robot=simulated(clock=lambda: 0))) as port:
             provider, = connect("test", port)
             with provider.open() as a:
                 with provider.open() as b:

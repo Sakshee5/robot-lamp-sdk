@@ -66,14 +66,15 @@ class ServiceTests(unittest.TestCase):
                 self.assertEqual(manifest["robot_id"], namespace)
                 public.update(manifest["resources"])
             self.assertEqual(public, set(RESOURCES) - {"camera.rgbd", "camera.pointcloud"})
-            lamp, camera, mic, speaker = providers
-            self.assertIsInstance(lamp.robot, Robot)
-            self.assertTrue(all(provider.robot is lamp.robot for provider in providers))
-            self.assertEqual(set(lamp.operations), set(lamp.lamp.capabilities))
-            self.assertIsInstance(camera.camera, Camera)
-            self.assertIsNone(camera.camera.device)
-            self.assertIsInstance(mic.device, Microphone)
-            self.assertIsInstance(speaker.device, Speaker)
+            provider, = providers
+            self.assertEqual(provider.name, "robot")
+            robot = provider.robot
+            self.assertIsInstance(robot, Robot)
+            self.assertEqual(set(provider.operations), (set(robot.capabilities) - {"play_audio"}) | {"audio.output"})
+            self.assertIsInstance(robot.camera, Camera)
+            self.assertIsNone(robot.camera.device)
+            self.assertIsInstance(robot.microphone, Microphone)
+            self.assertIsInstance(robot.speaker, Speaker)
             opened.assert_not_called()
 
     def test_one_robot_context_for_entire_profile(self):
@@ -162,7 +163,7 @@ class ServiceTests(unittest.TestCase):
             with self.subTest(name=name), patch.object(cls, "open") as opened:
                 robot, (camera,) = load_yaml(f"camera: {{type: {name}, resources: [camera.rgb]}}")
                 self.assertEqual(robot, "lamp_noodle")
-                self.assertIsInstance(camera.camera, cls)
+                self.assertIsInstance(camera.robot.camera, cls)
                 streams = set(camera.describe()["streams"])
                 self.assertEqual(streams, {"camera.rgb"})
                 opened.assert_not_called()
@@ -232,11 +233,11 @@ class ServiceTests(unittest.TestCase):
         driver.InputStream.side_effect = receive
         _, providers = load_yaml("microphone: {resources: [audio.input]}\nspeaker: {resources: [audio.output]}")
         with patch.dict("sys.modules", sounddevice=driver), serving(*providers) as port:
-            mic, speaker = connect("lamp_noodle", port)
-            with mic.open() as session:
+            provider, = connect("lamp_noodle", port)
+            with provider.open() as session:
                 _, block = session.latest("audio.input")
                 np.testing.assert_array_equal(block, samples)
-            with speaker.open() as output, speaker.open() as other:
+            with provider.open() as output, provider.open() as other:
                 args = {"samples": samples}
                 handle = output.start("audio.output", args)
                 self.assertEqual(handle.poll()["status"], "running")
@@ -325,10 +326,10 @@ class ServiceTests(unittest.TestCase):
             with self.subTest(resource=resource):
                 _, (adapter,) = load_yaml(f"camera: {{type: realsense, resources: [{resource}]}}")
                 self.assertEqual(set(adapter.describe()["streams"]), {resource})
-                self.assertEqual(adapter.camera.rgbd, rgbd)
-                self.assertEqual(adapter.camera.pointcloud, cloud)
+                self.assertEqual(adapter.robot.camera.rgbd, rgbd)
+                self.assertEqual(adapter.robot.camera.pointcloud, cloud)
         _, (camera,) = load_yaml("camera: {type: realsense, resources: [camera.rgb, camera.rgbd, camera.pointcloud]}")
-        self.assertTrue(camera.camera.rgbd and camera.camera.pointcloud)
+        self.assertTrue(camera.robot.camera.rgbd and camera.robot.camera.pointcloud)
 
     def test_direct_provider_respects_disabled_outputs(self):
         source = RealSense(rgbd=False, pointcloud=False)

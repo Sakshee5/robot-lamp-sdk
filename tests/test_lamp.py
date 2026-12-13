@@ -4,7 +4,7 @@ from random import Random
 from unittest.mock import patch
 
 from robot_lamp_sdk import Lamp
-from robot_lamp_sdk.capabilities.base import Capability, Output
+from robot_lamp_sdk.capabilities.base import Capability
 from robot_lamp_sdk.capabilities.nod import Nod
 from robot_lamp_sdk.capabilities.shy import Shy
 from robot_lamp_sdk.body.aiming import aiming_pose
@@ -183,10 +183,10 @@ class LampTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Duplicate capability name: set_light"):
                 Lamp()
 
-    def test_mismatched_output_claims_do_not_interrupt_playback(self):
+    def test_empty_playback_does_not_interrupt_existing_tracks(self):
         dance = self.lamp.start("dance_gangnam", {})
-        with patch.object(Nod, "outputs", (Output.LIGHT,)):
-            with self.assertRaisesRegex(ValueError, "declared outputs"):
+        with patch.object(Nod, "run", lambda self, body, arguments: body.play()):
+            with self.assertRaisesRegex(ValueError, "at least one track"):
                 self.lamp.start("nod", {})
         self.assertEqual(self.lamp.state()["motion"], "dance_gangnam")
         self.assertEqual(self.lamp.state()["light_effect"], "dance_gangnam")
@@ -249,7 +249,7 @@ class LampTest(unittest.TestCase):
 
     def test_motion_capabilities_stay_within_urdf_limits_and_speeds(self):
         for name, capability in self.lamp.capabilities.items():
-            if Output.MOTION not in capability.outputs or capability.parameters != Capability.parameters:
+            if capability.parameters != Capability.parameters:
                 continue
             with self.subTest(name=name):
                 duration = self.lamp.execute(name, {})["duration_s"]

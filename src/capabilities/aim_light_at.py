@@ -1,6 +1,6 @@
 from ..body.aiming import BASE_POINT, IMAGE_POINT, require_aiming_pose
-from ..utils.validation import fields
-from .base import Capability, Output
+from ..utils.validation import fields, validate
+from .base import Capability
 from .move_joints import DEFAULT_JOINT_DURATION_S
 
 
@@ -12,7 +12,18 @@ class AimLightAt(Capability):
     name = "aim_light_at"
     description = "Aim at a base-frame point, normalized image point, or relative pan and tilt."
     parameters = {"type": "object", "anyOf": [BASE_POINT, IMAGE_POINT, PAN_TILT]}
-    outputs = (Output.MOTION,)
+
+    def start(self, robot, arguments):
+        if "aspect" in arguments:
+            validate(arguments, IMAGE_POINT, self.name)
+            if robot.camera is None or robot.body.calibration is None:
+                raise ValueError("aim_light_at requires a camera and calibration for image targets")
+            _, frame = robot.camera.latest_frame()
+            height, width = frame.shape[:2]
+            if height <= 0 or width <= 0 or arguments["aspect"] <= 0 or abs(arguments["aspect"] * height - width) > 1:
+                raise ValueError("aim_light_at: target aspect does not match the active camera frame")
+            arguments = dict(arguments, aspect=width / height)
+        return super().start(robot, arguments)
 
     def run(self, body, arguments):
         target = arguments

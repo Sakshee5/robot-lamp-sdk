@@ -1,5 +1,5 @@
 from ..utils.validation import fields, number
-from .base import Capability, Output
+from .base import Capability
 
 
 class SetLight(Capability):
@@ -11,7 +11,6 @@ class SetLight(Capability):
         "color": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$",
                   "description": "Enter a hex color such as #ffdc9e for warm white."},
     }, minimum=1)
-    outputs = (Output.LIGHT,)
 
     def run(self, body, arguments):
         return body.play(light=[(0, arguments)])

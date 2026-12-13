@@ -1,8 +1,14 @@
 """Prepare tracks under the lamp lock and give each run its own handle."""
 
-from ..capabilities.base import Output
+from enum import Enum
+
 from ..utils.validation import number, validate
 from .timeline import Timeline
+
+
+class Track(Enum):
+    MOTION = "motion"
+    LIGHT = "light"
 
 
 class Playback:
@@ -26,8 +32,8 @@ class Playback:
         with self.lamp.lock:
             now = self.lamp.clock()
             self.lamp._expire(now)
-            self.lamp._freeze(now, self.lamp._playing.get(Output.MOTION) is self,
-                              self.lamp._playing.get(Output.LIGHT) is self)
+            self.lamp._freeze(now, self.lamp._playing.get(Track.MOTION) is self,
+                              self.lamp._playing.get(Track.LIGHT) is self)
 
 
 class PlaybackContext:
@@ -56,9 +62,9 @@ class PlaybackContext:
                          lamp.capabilities["move_joints"].parameters)
             # Repeated tracking frames must preserve the original arrival time.
             if aim_target is not None and lamp.aim_target == aim_target and now < lamp.motion.end:
-                tracks[Output.MOTION] = lamp.motion
+                tracks[Track.MOTION] = lamp.motion
             else:
-                tracks[Output.MOTION] = Timeline(self.pose, now, motion, self.speeds, phases=motion_phases)
+                tracks[Track.MOTION] = Timeline(self.pose, now, motion, self.speeds, phases=motion_phases)
 
         if light is not None:
             if not light:
@@ -70,24 +76,24 @@ class PlaybackContext:
                 # Use the actual arrival time after joint speed limits are applied.
                 if motion is None or not 1 <= light_after_motion_beats <= len(motion):
                     raise ValueError("Light cue requires a matching motion beat")
-                arrival = tracks[Output.MOTION].segments[light_after_motion_beats - 1].end
+                arrival = tracks[Track.MOTION].segments[light_after_motion_beats - 1].end
                 light = [(arrival - now, {}), *light]
-            tracks[Output.LIGHT] = Timeline(self.light, now, light)
+            tracks[Track.LIGHT] = Timeline(self.light, now, light)
 
-        if not tracks or tracks.keys() != set(self._capability.outputs):
-            raise ValueError("Playback tracks must match the declared outputs")
+        if not tracks:
+            raise ValueError("Playback requires at least one track")
 
         name = self._capability.name
         end = max(track.end for track in tracks.values())
         receipt = {"action": name, "duration_s": end - now}
-        if Output.MOTION in tracks:
-            lamp.motion = tracks[Output.MOTION]
+        if Track.MOTION in tracks:
+            lamp.motion = tracks[Track.MOTION]
             lamp.motion_name = name if now < lamp.motion.end else None
             lamp.aim_target = aim_target
             if lamp.motion.phases:
                 receipt["phases"] = lamp.motion.phases
-        if Output.LIGHT in tracks:
-            lamp.light = tracks[Output.LIGHT]
+        if Track.LIGHT in tracks:
+            lamp.light = tracks[Track.LIGHT]
             lamp.light_name = name if now < lamp.light.end else None
 
         handle = Playback(lamp, receipt)

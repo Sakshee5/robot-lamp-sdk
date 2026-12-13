@@ -3,6 +3,52 @@
 from dataclasses import dataclass
 
 from ..sim.robot.lamp_model import offset_pose
+from ..audio.music import soundtrack
+from ..utils.validation import validate
+from .base import Capability
+
+
+class DancePlayback:
+    """Each child handle cancels only the tracks this dance still owns."""
+
+    def __init__(self, body, audio, seconds):
+        self.body, self.audio = body, audio
+        self.receipt = dict(body.receipt, duration_s=max(body.receipt["duration_s"], seconds))
+
+    def poll(self):
+        try:
+            statuses = {self.body.poll()["status"], self.audio.poll()["status"]}
+        except Exception:
+            self.cancel()
+            raise
+        if "running" in statuses:
+            status = "running"
+        else:
+            status = "cancelled" if "cancelled" in statuses else "completed"
+        return {"status": status, "result": self.receipt}
+
+    def cancel(self):
+        try:
+            self.audio.cancel()
+        finally:
+            self.body.cancel()
+
+
+class Dance(Capability):
+    recording: str
+
+    def start(self, robot, arguments):
+        validate(arguments, self.parameters, self.name)
+        rate = robot.speaker.sample_rate
+        samples = soundtrack(self.recording, rate)
+        # Open the audio stream first so device startup time never eats into the choreography.
+        audio = robot.speaker.play(samples)
+        try:
+            body = super().start(robot, arguments)
+        except BaseException:
+            audio.cancel()
+            raise
+        return DancePlayback(body, audio, len(samples) / rate)
 
 
 @dataclass(frozen=True)

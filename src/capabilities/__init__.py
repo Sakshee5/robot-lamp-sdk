@@ -1,1 +1,1 @@
-"""One module per lamp capability. See base.py and registry.py."""
+"""Native robot actions. See base.py and registry.py."""

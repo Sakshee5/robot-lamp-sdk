@@ -14,6 +14,7 @@ def test_tone_samples(sample_rate):
 class Playback:
     def __init__(self, settings, samples):
         sd = _driver()
+        self.receipt = {"action": "play_audio", "duration_s": len(samples) / settings["samplerate"]}
         done = Event()
         self._done = done
         self._cancel_lock = Lock()
@@ -104,6 +105,11 @@ class Speaker:
     def play(self, samples):
         with self._lock:
             return self._play(samples)
+
+    def stop(self):
+        with self._lock:
+            if self._playback is not None:
+                self._playback.cancel()
 
     def _play(self, samples):
         if not self._open:

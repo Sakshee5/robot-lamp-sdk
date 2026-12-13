@@ -5,9 +5,7 @@ from pathlib import Path
 import yaml
 
 from ..robot import Robot
-from .providers.body import LampAdapter
-from .providers.audio import AudioAdapter
-from .providers.camera import CameraAdapter
+from .providers import RobotAdapter
 from .resources import RESOURCES
 
 
@@ -57,6 +55,8 @@ def load_profile(path):
     config = yaml.safe_load(path.read_text(encoding="utf8"))
     if not isinstance(config, dict) or not config:
         raise ValueError("Expected at least one hardware device")
+    explicit = "capabilities" in config
+    capabilities = config.pop("capabilities", [])
     devices = {"body": None}
     selected = {}
     for name, settings in config.items():
@@ -69,11 +69,10 @@ def load_profile(path):
         if name == "body":
             if options.get("type") != "simulated" or options.keys() - {"type", "capabilities"}:
                 raise ValueError("Expected a simulated body with optional capabilities")
-            capabilities = options.get("capabilities", [])
-            if capabilities == "all":
-                capabilities = None  # Use the native catalog.
-            elif not isinstance(capabilities, list):
-                raise ValueError("Expected body.capabilities to be 'all' or a list")
+            if "capabilities" in options:
+                if explicit:
+                    raise ValueError("Declare capabilities only once at robot level")
+                capabilities = options["capabilities"]
             devices["body"] = options["type"]
         elif name == "camera":
             devices["camera"], devices["camera_options"] = _camera(options, selected[name])
@@ -85,13 +84,16 @@ def load_profile(path):
                 raise ValueError("Expected sample_rate in 8000..192000 Hz")
             devices[name] = {"device": _device(options), "sample_rate": rate}
 
-    sdk = Robot(**devices)
-    adapters = []
-    for name, resources in selected.items():
-        if name == "body":
-            adapters.append(LampAdapter(robot, robot=sdk, resources=resources, capabilities=capabilities))
-        elif name == "camera":
-            adapters.append(CameraAdapter(robot, robot=sdk, resources=resources))
-        else:
-            adapters.append(AudioAdapter(robot, resources[0], robot=sdk))
-    return robot, adapters
+    resources = [key for keys in selected.values() for key in keys]
+    if capabilities == "all":
+        capabilities = None
+    elif not isinstance(capabilities, list):
+        raise ValueError("Expected capabilities to be 'all' or a list")
+    elif not explicit:
+        # Older profiles enabled these calls implicitly with their device resources.
+        if "camera.rgb" in resources:
+            capabilities.append("capture_frame")
+        if "audio.output" in resources:
+            capabilities.append("audio.output")
+    provider = RobotAdapter(robot, robot=Robot(**devices), resources=resources, capabilities=capabilities)
+    return robot, [provider]

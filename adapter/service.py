@@ -8,7 +8,8 @@ from pathlib import Path
 from ..sim.dashboard import print_viewer_url, viewer
 from .profile import load_profile
 from .resources import RESOURCES
-from .providers.body import LampAdapter
+from .providers import RobotAdapter
+from ..robot import Robot
 from .transport.server import RobotServer
 
 
@@ -43,7 +44,7 @@ def main():
     parser = argparse.ArgumentParser(description="Start devices for one local robot")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("resources", help="List supported resources without opening devices")
-    commands.add_parser("capabilities", help="List body operations and their resource claims")
+    commands.add_parser("capabilities", help="List robot operations and their resource claims")
     for command in ("check", "serve"):
         sub = commands.add_parser(command)
         sub.add_argument("profile", type=Path,
@@ -57,7 +58,8 @@ def main():
             print(json.dumps({name: asdict(spec) for name, spec in RESOURCES.items()}, indent=2))
             return
         if args.command == "capabilities":
-            print(json.dumps(LampAdapter("catalog").describe()["operations"], indent=2))
+            sdk = Robot(camera="webcam", microphone=True, speaker=True)
+            print(json.dumps(RobotAdapter("catalog", robot=sdk).describe()["operations"], indent=2))
             return
         robot, providers = load_profile(args.profile)
         if args.command == "check":

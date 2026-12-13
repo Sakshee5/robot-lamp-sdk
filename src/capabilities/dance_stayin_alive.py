@@ -1,5 +1,4 @@
-from ._dance import ICE, MINT, VIOLET, Cue, light_steps, motion_steps
-from .base import Capability, Output
+from ._dance import ICE, MINT, VIOLET, Cue, Dance, light_steps, motion_steps
 
 
 CUES = (
@@ -25,10 +24,10 @@ ACCENTS = (
 )
 
 
-class DanceStayinAlive(Capability):
+class DanceStayinAlive(Dance):
+    recording = "stayin-alive.wav"
     name = "dance_stayin_alive"
     description = "Dance to Stayin' Alive with disco turns, pointing poses and colored light."
-    outputs = (Output.MOTION, Output.LIGHT)
 
     def run(self, body, arguments):
         return body.play(motion=motion_steps(body.pose, CUES),

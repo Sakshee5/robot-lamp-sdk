@@ -1,10 +1,11 @@
+capabilities: all
+
 body:
   type: simulated
   resources:
     - lamp.motion
     - lamp.led
     - lamp.state
-  capabilities: all
 
 camera:
   type: webcam

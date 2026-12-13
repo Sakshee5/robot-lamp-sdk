@@ -1,34 +1,79 @@
-"""Translate native output tracks into controller claims, without duplicating scores."""
+"""One operation catalog for the entire robot. Discovery never starts a device."""
+from dataclasses import dataclass
+
 from ..body.aiming import IMAGE_POINT
-from ..capabilities.base import Output
+from .resources import RESOURCES
 
 
-OUTPUT_RESOURCE = {Output.MOTION: "lamp.motion", Output.LIGHT: "lamp.led"}
-INPUTS = {"aim_light_at": "image-point.v1", "set_light": "light.v1",
-          "move_joints": "joint-targets.v1", "greet_person": "greeting-target.v1"}
+@dataclass(frozen=True)
+class Operation:
+    resources: tuple[str, ...]
+    input: str = "empty.v1"
+    output: str = "playback.v1"
+    native: str | None = None
 
 
-def operations_for(lamp, names, resources):
-    available = {name: cap for name, cap in lamp.capabilities.items()
-                 if name != "aim_light_at" or lamp.calibration is not None}
-    if names is None:
-        names = list(available)
+MOTION = ("lamp.motion",)
+LIGHT = ("lamp.led",)
+GESTURE = MOTION + LIGHT
+DANCE = GESTURE + ("audio.output",)
+
+ROBOT_OPERATIONS = {
+    "move_joints": Operation(MOTION, "joint-targets.v1"),
+    "aim_light_at": Operation(("camera.rgb", "lamp.motion"), "image-point.v1"),
+    "set_light": Operation(LIGHT, "light.v1"),
+    "stop": Operation(GESTURE + ("audio.output",)),
+    "greet_person": Operation(GESTURE, "greeting-target.v1"),
+    "nod": Operation(MOTION),
+    "stand": Operation(MOTION),
+    "neutral": Operation(MOTION),
+    "droop": Operation(MOTION),
+    "spin": Operation(MOTION),
+    "dance_gangnam": Operation(DANCE),
+    "dance_uptown_funk": Operation(DANCE),
+    "dance_stayin_alive": Operation(DANCE),
+    "excited": Operation(MOTION),
+    "curious": Operation(MOTION),
+    "shy": Operation(GESTURE),
+    "idle_shift": Operation(MOTION),
+    "blink": Operation(LIGHT),
+    "pulse": Operation(LIGHT),
+    "capture_frame": Operation(("camera.rgb",), output="timestamped-png.v1"),
+    "audio.output": Operation(("audio.output",), "mono-f32.v1", "empty.v1", native="play_audio"),
+}
+
+
+def operations_for(robot, names, resources):
+    publish_all = names is None
+    if publish_all:
+        names = list(ROBOT_OPERATIONS)
     if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
-        raise ValueError("Expected a list of body capabilities")
+        raise ValueError("Expected a list of robot capabilities")
     operations = {}
     for name in names:
-        if name not in available:
-            raise ValueError(f"Unavailable body capability {name}")
         if name in operations:
-            raise ValueError(f"Duplicate body capability {name}")
-        cap = available[name]
-        claims = {OUTPUT_RESOURCE[output]: "write" for output in cap.outputs}
-        missing = claims.keys() - set(resources)
+            raise ValueError(f"Duplicate robot capability {name}")
+        spec = ROBOT_OPERATIONS.get(name)
+        command = robot.capabilities.get(spec.native or name) if spec else None
+        if command is None or (name == "aim_light_at" and robot.body.calibration is None):
+            if publish_all:
+                continue
+            raise ValueError(f"Unavailable robot capability {name}")
+        # Native stop also silences the speaker whenever one is configured.
+        required = GESTURE if name == "stop" and robot.speaker is None else spec.resources
+        missing = set(required).difference(resources)
         if missing:
+            if publish_all:
+                continue
             raise ValueError(f"{name} requires {', '.join(sorted(missing))}")
-        operations[name] = {
-            "input": INPUTS.get(name, "empty.v1"), "output": "playback.v1",
-            "claims": claims, "description": cap.description,
-            "parameters": IMAGE_POINT if name == "aim_light_at" else cap.parameters,
+        info = {
+            "input": spec.input, "output": spec.output,
+            "claims": {key: RESOURCES[key].access for key in required},
+            "description": command.description,
         }
+        if name == "audio.output":
+            info["sample_rate"] = robot.speaker.sample_rate
+        else:
+            info["parameters"] = IMAGE_POINT if name == "aim_light_at" else command.parameters
+        operations[name] = info
     return operations

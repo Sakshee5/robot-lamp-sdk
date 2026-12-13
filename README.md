@@ -23,13 +23,21 @@ The simulator shows the 3D lamp and a live camera preview. Use the Python prompt
 Move your hand in front of the webcam to check the preview. Try these commands one at a time.
 
 ```python
-sorted(robot.body.capabilities)
+sorted(robot.capabilities)
 robot.execute("nod")
 robot.execute("set_light", {"brightness": 0.6, "color": "#ffb366"})
 robot.execute("aim_light_at", {"right_deg": 15, "down_deg": 10})
 robot.execute("dance_gangnam")
 robot.execute("stop")
 robot.state()
+```
+
+The three dances play [bundled WAV clips](src/audio/assets/) through the configured speaker. Try `robot.execute("dance_stayin_alive")` or `robot.execute("dance_uptown_funk")` for the other recordings. The SDK converts the 44.1 kHz audio to the speaker rate. With `--no-speaker` the robot omits these dances. To interrupt just one dance, keep its handle and call `dance.cancel()`.
+
+```python
+dance = robot.start("dance_gangnam")
+dance.poll()
+dance.cancel()
 ```
 
 Check the camera image size, compare microphone peaks while speaking and while quiet, and listen for a short tone.
@@ -54,6 +62,8 @@ snapshot = robot.capture_frame(bgr).result
 
 ### Aiming and tracking
 
+Image aiming requires a live camera and calibration. The robot checks the supplied aspect ratio against the current frame before moving. You can use relative angles or base-frame coordinates without a camera.
+
 Image coordinates are absolute in the unmirrored frame. The top left is `(0, 0)` and the center is `(0.5, 0.5)`. Repeating the same point during a move keeps its arrival time. Once there, the receipt reports `already_at_target=True` and `duration_s=0`. A relative command such as `{"right_deg": 15, "down_deg": 0}` turns farther on every call.
 
 The white ring marks the requested point. The glow shows where the **simulated** beam intersects the camera's working plane, 60 cm in front of the lens by default. The glow follows the current joint angles and LED settings. It disappears when the light is off or the beam misses the frame. The overlay leaves camera pixels and captures unchanged. A real camera mount needs its own calibration.
@@ -70,7 +80,7 @@ The controller's `follow_object` behavior handles detection, tracking and retarg
 
 ### Checking failures
 
-`execute()` and `start()` raise on invalid arguments, unreachable pointing targets and relative moves beyond a joint limit. A rejected command leaves existing playback alone. Gestures such as dances and idle shifts vary their excursions to fit the starting pose. Joint speed limits can extend the movement time.
+`execute()` and `start()` raise on invalid arguments, unreachable pointing targets and relative moves beyond a joint limit. Argument and target checks run before playback starts. Gestures such as dances and idle shifts vary their excursions to fit the starting pose. Joint speed limits can extend the movement time.
 
 `execute()` returns a start receipt. Use `start()` and check `handle.poll()` for the final outcome. A later command can replace a running action, which then reports `cancelled`. Device errors raise when reading the stream or polling the affected handle. The service forwards errors as `RuntimeError`. Failed controller runs include a reason and error details when available.
 
@@ -104,11 +114,11 @@ uv run robot serve lamp_noodle/laptop
 
 `robot serve` listens on port 8764 and prints the read-only simulator URL without opening a browser. The simulator uses a separate, automatically selected port. Open the printed URL directly or use the simulator embedded in the behavior controller dashboard. The service runs independently of the controller. Press Ctrl+C to shut it down.
 
-The [laptop profile](adapter/profiles/lamp_noodle/laptop.yaml) publishes every lamp operation, lamp state, webcam RGB, microphone input and speaker output. It excludes RGB-D and point clouds.
+The [laptop profile](adapter/profiles/lamp_noodle/laptop.yaml) publishes all [mapped robot operations](adapter/capabilities.py), lamp state, webcam RGB, microphone input and speaker output. It excludes RGB-D and point clouds.
 
 Both launch modes start a valid command immediately. A second `nod` restarts from the current pose. A `blink` continues through a nod. New audio replaces current playback. These rules also apply across service clients. To play two complete nods, wait for the first to finish before starting the next.
 
-Use a handle's `cancel()` to stop only the parts of that action still playing. The `stop` command freezes all motion and lighting, including actions from other clients. Only the behavior controller arbitrates competing requests routed through it.
+Use a handle's `cancel()` to stop only the parts of that action still playing. The `stop` command freezes all motion and lighting and silences the speaker, including actions from other clients. Only the behavior controller arbitrates competing requests routed through it.
 
 The command `uv run robot serve <folder>/<filename>` resolves to `adapter/profiles/<folder>/<filename>.yaml`. You can also pass a YAML path. Inspect the profile without opening hardware with `uv run robot check lamp_noodle/laptop`.
 
@@ -116,15 +126,15 @@ To read the running service from a second SDK terminal, start `uv run python`.
 
 ```python
 from robot_lamp_sdk.adapter import connect
-providers = {p.describe()["provider"]: p for p in connect("lamp_noodle", config="laptop")}
-with providers["camera"].open() as camera:
-    snapshot = camera.start("capture_frame", {}).poll()["result"]
+provider, = connect("lamp_noodle", config="laptop")
+with provider.open() as session:
+    snapshot = session.start("capture_frame", {}).poll()["result"]
     print(snapshot["timestamp"], snapshot["mime_type"])
 ```
 
-The SDK encodes its latest buffered image and returns the PNG with the camera's capture timestamp. For raw pixels, use `timestamp, bgr = camera.latest("camera.rgb")` inside the same session.
+The SDK encodes its latest buffered image and returns the PNG with the camera's capture timestamp. For raw pixels, use `timestamp, bgr = session.latest("camera.rgb")` inside the same session.
 
-For object following and other coordinated behaviors, the optional [behavior controller](https://github.com/Sakshee5/robot-behavior-controllers) uses the same `lamp_noodle/laptop` name and a local YOLO26n model.
+For object following and other coordinated behaviors, the optional [behavior controller](https://github.com/Sakshee5/robot-behavior-controllers) uses the same `lamp_noodle/laptop` name and a local YOLO26n model. From the sibling controller checkout, run `uv run --with-editable ../robot_lamp_sdk behaviors serve lamp_noodle/laptop --adapter lamp` to load this adapter for one run.
 
 See [Adding a lamp capability](docs/architectural_decisions.md#adding-a-lamp-capability) for the file layout and playback interface, and [Architectural decisions](docs/architectural_decisions.md) for data formats and device ownership.
 

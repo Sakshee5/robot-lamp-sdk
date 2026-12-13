@@ -4,7 +4,7 @@ from random import choice, uniform
 
 from ..body.timeline import Timeline
 from ..sim.robot.lamp_model import offset_pose
-from .base import Capability, Output
+from .base import Capability
 
 
 # Each beat gives travel time in seconds and joint offsets in degrees.
@@ -43,7 +43,6 @@ PATTERNS = {
 class IdleShift(Capability):
     name = "idle_shift"
     description = "Make a small spontaneous glance, sway, fidget or stretch and settle back."
-    outputs = (Output.MOTION,)
 
     def __init__(self):
         # Each lamp plays every pattern once per round.

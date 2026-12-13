@@ -1,10 +1,9 @@
-from .base import Capability, Output
+from .base import Capability
 
 
 class Shy(Capability):
     name = "shy"
     description = "Turn away and dim, then peek back as the light returns."
-    outputs = (Output.MOTION, Output.LIGHT)
 
     def run(self, body, arguments):
         motion = [

@@ -1,11 +1,13 @@
-"""One lamp and its optional peripherals, independent of controller profiles."""
+"""One robot with a shared command catalog and independently configurable drivers."""
 from contextlib import ExitStack, contextmanager
+from threading import Lock
 from time import monotonic
 
 from .audio import Microphone, Speaker
 from .body.aiming import Calibration
 from .body.lamp import Lamp
 from .camera import Camera, RealSense, Snapshot
+from .capabilities.registry import robot_capabilities
 
 
 def _audio(device, driver):
@@ -30,6 +32,8 @@ class Robot:
         self.camera = camera
         self.microphone = _audio(microphone, Microphone)
         self.speaker = _audio(speaker, Speaker)
+        self.capabilities = robot_capabilities(self)
+        self._command_lock = Lock()
         self._stack = None
 
     @contextmanager
@@ -60,14 +64,18 @@ class Robot:
         stack.close()
 
     def start(self, name, arguments=None):
-        """Start a lamp action and return its native pollable, cancellable handle."""
-        if self.body is None:
-            raise RuntimeError("No lamp body configured")
-        return self.body.start(name, {} if arguments is None else arguments)
+        """Serialize starts across drivers so simultaneous dances cannot exchange soundtracks."""
+        if name not in self.capabilities:
+            raise ValueError(f"Unavailable robot capability: {name}")
+        if arguments is not None and not isinstance(arguments, dict):
+            raise ValueError(f"{name} arguments must be an object")
+        with self._command_lock:
+            return self.capabilities[name].start(self, {} if arguments is None else arguments)
 
     def execute(self, name, arguments=None):
-        """Start a lamp capability and return a receipt including duration_s."""
-        return self.start(name, arguments).receipt
+        """Return the start receipt for playback or the result for immediate actions."""
+        handle = self.start(name, arguments)
+        return handle.receipt if hasattr(handle, "receipt") else handle.poll()["result"]
 
     def capture_frame(self, frame=None):
         """Capture a timestamped snapshot, or encode a caller-supplied image."""

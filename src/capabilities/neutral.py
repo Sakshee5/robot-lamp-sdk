@@ -1,11 +1,10 @@
 from ..sim.robot.lamp_model import NEUTRAL_POSE_DEG
-from .base import Capability, Output
+from .base import Capability
 
 
 class Neutral(Capability):
     name = "neutral"
     description = "Return to the resting pose and hold it."
-    outputs = (Output.MOTION,)
 
     def run(self, body, arguments):
         # The joint speed limits determine the return time, including zero at rest.

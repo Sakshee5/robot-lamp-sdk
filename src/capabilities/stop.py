@@ -1,10 +1,15 @@
-from .base import Capability, Output
+from .base import Capability
 
 
 class Stop(Capability):
     name = "stop"
-    description = "Freeze the current pose and brightness."
-    outputs = (Output.MOTION, Output.LIGHT)
+    description = "Hold the current pose and brightness and stop speaker playback."
+
+    def start(self, robot, arguments):
+        handle = super().start(robot, arguments)
+        if robot.speaker is not None:
+            robot.speaker.stop()
+        return handle
 
     def run(self, body, arguments):
         return body.play(motion=[(0, body.pose)], light=[(0, body.light)])

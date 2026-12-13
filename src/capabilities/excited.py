@@ -1,10 +1,9 @@
-from .base import Capability, Output
+from .base import Capability
 
 
 class Excited(Capability):
     name = "excited"
     description = "Tuck down, spring up and perk the shade in delight."
-    outputs = (Output.MOTION,)
 
     def run(self, body, arguments):
         tuck = {"shoulder.pitch": 32, "elbow.pitch": -69, "head.pitch": 4}

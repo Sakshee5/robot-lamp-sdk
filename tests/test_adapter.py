@@ -1,14 +1,64 @@
 import json
 import unittest
+from unittest.mock import MagicMock
+
+import numpy as np
 
 from robot_lamp_sdk import Calibration, Robot
-from robot_lamp_sdk.adapter import LampAdapter
+from robot_lamp_sdk.adapter import LampAdapter, RobotAdapter
+from robot_lamp_sdk.adapter.capabilities import ROBOT_OPERATIONS
+
+
+def devices(**options):
+    camera = MagicMock(spec=["open", "latest_frame"])
+    camera.latest_frame.return_value = (0, np.zeros((20, 30, 3), np.uint8))
+    speaker = MagicMock(sample_rate=48000)
+    speaker.play.return_value.poll.return_value = {"status": "completed"}
+    return Robot(camera=camera, speaker=speaker, **options)
 
 
 class TestAdapter(unittest.TestCase):
+    def test_claims_match_every_published_command_including_instant_changes(self):
+        robot = devices(clock=lambda: 0)
+        adapter = RobotAdapter("test", robot=robot)
+        lamp = robot.body
+        self.assertEqual(set(adapter.operations), set(ROBOT_OPERATIONS))
+        examples = {
+            "audio.output": {"samples": [.25]},
+            "move_joints": {"joints": {"base.yaw": 10}},
+            "aim_light_at": {"x": .4, "y": .6, "aspect": 1.5},
+            "set_light": {"brightness": .2},
+            "greet_person": {"target": {"x": -.72, "y": .18, "z": .77}},
+        }
+        with adapter.open() as session:
+            for name, operation in adapter.operations.items():
+                with self.subTest(command=name):
+                    robot.speaker.reset_mock()
+                    robot.camera.reset_mock()
+                    motion, light = lamp.motion, lamp.light
+                    session.start(name, examples.get(name, {}))
+                    expected = {}
+                    if lamp.motion is not motion:
+                        expected["lamp.motion"] = "write"
+                    if lamp.light is not light:
+                        expected["lamp.led"] = "write"
+                    if robot.camera.latest_frame.called:
+                        expected["camera.rgb"] = "read"
+                    if robot.speaker.play.called or robot.speaker.stop.called:
+                        expected["audio.output"] = "write"
+                    self.assertEqual(operation["claims"], expected)
+
+    def test_native_only_command_is_usable_but_never_published_implicitly(self):
+        robot = Robot(clock=lambda: 0)
+        robot.capabilities["custom"] = robot.capabilities["nod"]
+        self.assertEqual(robot.start("custom").poll()["status"], "running")
+        self.assertNotIn("custom", LampAdapter("test", robot=robot).operations)
+        with self.assertRaisesRegex(ValueError, "Unavailable robot capability custom"):
+            LampAdapter("test", robot=robot, capabilities=["custom"])
+
     def test_handles(self):
         now = 0
-        sdk = LampAdapter("test", clock=lambda: now)
+        sdk = RobotAdapter("test", robot=devices(clock=lambda: now))
         json.dumps(sdk.describe())
         with sdk.open() as session:
             first = session.start("nod", {})
@@ -30,8 +80,8 @@ class TestAdapter(unittest.TestCase):
 
     def test_replacement_matches_interactive_robot(self):
         now = 0.
-        adapter = LampAdapter("test", clock=lambda: now)
-        with Robot() as robot, adapter.open() as session:
+        adapter = RobotAdapter("test", robot=devices(clock=lambda: now))
+        with devices() as robot, adapter.open() as session:
             robot.body.clock = lambda: now
             for now, name, args in [
                 (0., "nod", {}), (.2, "nod", {}), (.3, "blink", {}),
@@ -54,7 +104,7 @@ class TestAdapter(unittest.TestCase):
 
     def test_finished_playback_is_not_retroactively_cancelled(self):
         now = 0
-        with LampAdapter("test", clock=lambda: now).open() as session:
+        with RobotAdapter("test", robot=devices(clock=lambda: now)).open() as session:
             first = session.start("nod", {})
             now = 10
             second = session.start("nod", {})
@@ -63,12 +113,12 @@ class TestAdapter(unittest.TestCase):
             self.assertEqual(second.poll()["status"], "running")
 
     def test_no_calibration(self):
-        self.assertNotIn("aim_light_at", LampAdapter("test", calibration=None).describe()["operations"])
+        self.assertNotIn("aim_light_at", RobotAdapter("test", robot=devices(calibration=None)).describe()["operations"])
 
     def test_native_and_served_commands_share_playback_and_calibration(self):
         calibration = Calibration(distance_m=.8)
-        robot = Robot(clock=lambda: 0, calibration=calibration)
-        adapter = LampAdapter("test", robot=robot)
+        robot = devices(clock=lambda: 0, calibration=calibration)
+        adapter = RobotAdapter("test", robot=robot)
         point = dict(x=.3, y=.5, aspect=1.5)
         with adapter.open() as session:
             first = robot.start("nod")
@@ -86,7 +136,7 @@ class TestAdapter(unittest.TestCase):
 
     def test_partial_replacement_finishes_only_remaining_track(self):
         now = 0.
-        with Robot(clock=lambda: now) as robot:
+        with devices(clock=lambda: now) as robot:
             dance = robot.start("dance_gangnam")
             robot.execute("nod")
             self.assertEqual(dance.poll()["status"], "running")

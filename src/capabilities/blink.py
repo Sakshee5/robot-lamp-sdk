@@ -1,10 +1,9 @@
-from .base import Capability, Output
+from .base import Capability
 
 
 class Blink(Capability):
     name = "blink"
     description = "Flash off and on, then restore the starting brightness."
-    outputs = (Output.LIGHT,)
 
     def run(self, body, arguments):
         low, high = {"brightness": 0}, {"brightness": 1}

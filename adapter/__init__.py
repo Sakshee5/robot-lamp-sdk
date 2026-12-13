@@ -1,4 +1,5 @@
-"""A robot namespace with selectable body, camera and audio providers."""
+"""A single robot manifest for all configured components."""
+from .providers import RobotAdapter
 from .profile import load_profile
 from .providers.audio import AudioAdapter
 from ..body.aiming import Calibration
@@ -8,4 +9,4 @@ from .resources import RESOURCES
 from .transport.client import connect
 
 __all__ = ["AudioAdapter", "Calibration", "CameraAdapter", "LampAdapter",
-           "RESOURCES", "connect", "load_profile"]
+           "RobotAdapter", "RESOURCES", "connect", "load_profile"]

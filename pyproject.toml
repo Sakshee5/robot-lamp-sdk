@@ -14,6 +14,9 @@ dependencies = ["numpy>=1.26.4,<2", "opencv-python-headless==4.11.0.86", "pyyaml
 noodle = "robot_lamp_sdk.sim.console:main"
 robot = "robot_lamp_sdk.adapter.service:main"
 
+[project.entry-points."behavior_controllers.adapters"]
+lamp = "robot_lamp_sdk.adapter:connect"
+
 [tool.setuptools]
 packages = [
     "robot_lamp_sdk.sim", "robot_lamp_sdk.sim.robot",
@@ -24,6 +27,7 @@ packages = [
 package-dir = { robot_lamp_sdk = "src", "robot_lamp_sdk.adapter" = "adapter", "robot_lamp_sdk.sim" = "sim" }
 
 [tool.setuptools.package-data]
+"robot_lamp_sdk.audio" = ["assets/*.wav"]
 "robot_lamp_sdk.sim" = ["viewer/*.js", "viewer/*.html", "package.json", "package-lock.json"]
 "robot_lamp_sdk.sim.robot" = ["*.urdf", "*.png", "assets/*.stl"]
 "robot_lamp_sdk.adapter" = ["profiles/*/*.yaml"]

@@ -1,5 +1,4 @@
-from ._dance import GOLD, ICE, PINK, Cue, light_steps, motion_steps
-from .base import Capability, Output
+from ._dance import GOLD, ICE, PINK, Cue, Dance, light_steps, motion_steps
 
 
 CUES = (
@@ -27,10 +26,10 @@ ACCENTS = (
 )
 
 
-class DanceUptownFunk(Capability):
+class DanceUptownFunk(Dance):
+    recording = "uptown-funk.wav"
     name = "dance_uptown_funk"
     description = "Dance to Uptown Funk with sharp turns and pink, gold and blue light."
-    outputs = (Output.MOTION, Output.LIGHT)
 
     def run(self, body, arguments):
         return body.play(motion=motion_steps(body.pose, CUES),

@@ -1,7 +1,6 @@
 """Contract shared by every lamp command."""
 
 from abc import ABC, abstractmethod
-from enum import Enum
 from typing import TYPE_CHECKING
 
 from ..utils.validation import fields
@@ -10,16 +9,21 @@ if TYPE_CHECKING:
     from ..body.playback import Playback, PlaybackContext
 
 
-class Output(str, Enum):
-    MOTION = "motion"
-    LIGHT = "light_effect"
-
-
-class Capability(ABC):
+class RobotCapability(ABC):
     name: str
     description: str
     parameters = fields({})
-    outputs: tuple[Output, ...]
+
+    @abstractmethod
+    def start(self, robot, arguments):
+        """Start this command on the robot and return its handle."""
+
+
+class Capability(RobotCapability):
+    """A command with a motion or lighting score for the lamp driver."""
+
+    def start(self, robot, arguments):
+        return robot.body.start(self.name, arguments)
 
     @abstractmethod
     def run(self, body: "PlaybackContext", arguments: dict) -> "Playback":

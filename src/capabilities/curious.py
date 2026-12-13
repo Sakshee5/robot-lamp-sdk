@@ -1,10 +1,9 @@
-from .base import Capability, Output
+from .base import Capability
 
 
 class Curious(Capability):
     name = "curious"
     description = "Glance sideways, pause and lean in for a closer look."
-    outputs = (Output.MOTION,)
 
     def run(self, body, arguments):
         # The eyes find something first. The body follows for a closer inspection.

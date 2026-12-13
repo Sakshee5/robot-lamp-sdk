@@ -1,10 +1,13 @@
-"""Instantiate the lamp's capabilities once per body."""
+"""Build the robot's native command catalog from its configured components."""
 
 from copy import deepcopy
 
 from ..utils.validation import check_schema
 from .aim_light_at import AimLightAt
 from .base import Capability
+from ._dance import Dance
+from .capture_frame import CaptureFrame
+from .play_audio import PlayAudio
 from .blink import Blink
 from .curious import Curious
 from .dance_gangnam import DanceGangnam
@@ -23,6 +26,20 @@ from .shy import Shy
 from .spin import Spin
 from .stand import Stand
 from .stop import Stop
+
+
+def robot_capabilities(robot):
+    commands = {}
+    if robot.body is not None:
+        for name, command in robot.body.capabilities.items():
+            if isinstance(command, Dance) and robot.speaker is None:
+                continue
+            commands[name] = command
+    if robot.camera is not None:
+        commands[CaptureFrame.name] = CaptureFrame()
+    if robot.speaker is not None:
+        commands[PlayAudio.name] = PlayAudio()
+    return commands
 
 
 def build_registry(joints) -> dict[str, Capability]:
