@@ -11,6 +11,9 @@
   figure { position:fixed; top:20px; right:20px; margin:0; --aspect:1.333;
            width:min(27vw,360px,40dvh * var(--aspect));
            border-radius:12px; background:#141d21; box-shadow:0 4px 24px #0004; overflow:hidden }
+  figcaption, footer:not([hidden]) { display:flex; align-items:center; gap:10px; padding:9px 12px }
+  figcaption { font:12px ui-monospace,Consolas,monospace; color:#cfdee4 }
+  #frame { position:relative; overflow:hidden }
   img { width:100%; height:auto; vertical-align:middle }
   #beam-spot, #aim-marker { position:absolute; transform:translate(-50%,-50%); border-radius:50%;
                             pointer-events:none }
@@ -18,11 +21,23 @@
   #aim-marker { width:13px; height:13px; border:1.5px solid white; box-shadow:0 0 3px 1px #182228 }
   #aim-state { position:absolute; left:8px; bottom:8px; background:#101a1ecc; padding:3px 7px;
                font-size:12px; border-radius:5px }
-  figcaption, #error { padding:16px; text-align:center }
+  footer { position:fixed; bottom:20px; left:20px; right:auto; max-width:calc(100% - 64px);
+           flex-wrap:wrap; border-radius:10px; background:#101a1ee6; font-size:13px }
+  #connection, figcaption, #light:not([hidden]) { display:flex; align-items:center; gap:7px }
+  #connection::before, figcaption::before, #light::before { content:""; width:8px; height:8px;
+           flex:none; border-radius:50%; background:#ffda8d }
+  #connection.live { color:#96ebc7 }
+  #connection.live::before, figure.live figcaption::before { background:#96ebc7 }
+  #light { font-variant-numeric:tabular-nums }
+  #light::before { background:var(--led); box-shadow:0 0 0 1px #ffffff55; width:11px; height:11px }
+  #motion { color:#cfdee4; padding-inline:10px; border-inline:1px solid #445359; overflow-wrap:anywhere }
+  #camera-message, #error { padding:16px; text-align:center; overflow-wrap:anywhere }
   #error { position:fixed; top:45%; inset-inline:0 }
-  body.camera-only figure { inset:0; margin:auto; width:min(100vw,960px,100dvh * var(--aspect)); height:fit-content }
+  body.camera-only figure { inset:0; margin:auto; width:min(100vw,960px,(100dvh - 36px) * var(--aspect)); height:fit-content }
   @media (max-width:720px) {
-    figure { top:12px; right:12px; width:min(43vw,220px,22dvh * var(--aspect)) }
+    figure { top:12px; right:12px; width:clamp(132px,min(43vw,22dvh * var(--aspect)),220px) }
+    figcaption { padding:7px 9px; font-size:11px }
+    footer { bottom:12px; left:12px; max-width:calc(100% - 48px); font-size:12px }
     body:has(figure:not([hidden])) canvas { top:22dvh; height:78dvh }
   }
 </style>
@@ -30,14 +45,22 @@
 </head>
 <body>
 <canvas aria-label="Live lamp simulation"></canvas>
+<footer hidden>
+  <span id="connection" role="status">Connecting…</span>
+  <span id="motion" hidden></span>
+  <span id="light" hidden></span>
+</footer>
 <figure hidden>
-  <img id="preview" alt="Live camera preview" hidden>
-  <div id="overlay" hidden>
-    <div id="beam-spot" aria-label="Simulated beam" hidden></div>
-    <div id="aim-marker" aria-label="Requested target" hidden></div>
-    <span id="aim-state" hidden></span>
+  <figcaption>camera_preview</figcaption>
+  <div id="frame">
+    <img id="preview" alt="Live camera preview" hidden>
+    <div id="overlay" hidden>
+      <div id="beam-spot" aria-label="Simulated beam" hidden></div>
+      <div id="aim-marker" aria-label="Requested target" hidden></div>
+      <span id="aim-state" hidden></span>
+    </div>
   </div>
-  <figcaption>Waiting for camera…</figcaption>
+  <div id="camera-message" role="status">Waiting for camera…</div>
 </figure>
 <div id="error" role="status" hidden></div>
 <script type="module" src="/sim/dashboard.js"></script>

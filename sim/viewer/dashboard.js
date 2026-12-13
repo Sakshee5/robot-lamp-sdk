@@ -5,6 +5,10 @@ const overlay = document.querySelector('#overlay');
 const spot = document.querySelector('#beam-spot');
 const marker = document.querySelector('#aim-marker');
 const status = document.querySelector('#aim-state');
+const connection = document.querySelector('#connection');
+const motion = document.querySelector('#motion');
+const light = document.querySelector('#light');
+const errorMessage = document.querySelector('#error');
 let aspect;
 
 async function get(path) {
@@ -17,9 +21,10 @@ async function get(path) {
 }
 
 async function preview() {
+  const figure = document.querySelector('figure');
   const image = document.querySelector('#preview');
-  const message = document.querySelector('figcaption');
-  document.querySelector('figure').hidden = false;
+  const message = document.querySelector('#camera-message');
+  figure.hidden = false;
   while (true) {
     try {
       const response = await get('/camera.jpg');
@@ -29,12 +34,14 @@ async function preview() {
         await image.decode();
       } finally { URL.revokeObjectURL(url); }
       aspect = image.naturalWidth / image.naturalHeight;
-      image.parentElement.style.setProperty('--aspect', aspect);
+      figure.style.setProperty('--aspect', aspect);
+      figure.classList.add('live');
       image.hidden = false;
       message.hidden = true;
       await wait(80);
     } catch (error) {
       aspect = undefined;
+      figure.classList.remove('live');
       overlay.hidden = true;
       image.hidden = true;
       message.hidden = false;
@@ -42,6 +49,21 @@ async function preview() {
       await wait(700);
     }
   }
+}
+
+function updateReadouts(state) {
+  if (!connection.classList.contains('live')) {
+    connection.textContent = 'Live';
+    connection.classList.add('live');
+    motion.hidden = light.hidden = false;
+    errorMessage.hidden = true;
+  }
+  const pose = state.motion || (state.is_neutral ? 'Neutral' : 'Holding pose');
+  const effect = state.light_effect && state.light_effect !== state.motion ? ' · ' + state.light_effect : '';
+  const led = 'LED ' + Math.round(state.led.brightness * 100) + '%' + effect;
+  if (motion.textContent !== pose) motion.textContent = pose;
+  if (light.textContent !== led) light.textContent = led;
+  light.style.setProperty('--led', state.led.color);
 }
 
 function place(element, point) {
@@ -54,12 +76,25 @@ function place(element, point) {
 }
 
 async function scene() {
+  document.querySelector('footer').hidden = false;
   const {createScene} = await import('/sim/scene.js');
   const model = await (await get('/model')).json();
   const draw = await createScene(document.querySelector('canvas'), model);
   while (true) {
-    const state = await (await get('/state')).json();
+    let state;
+    try {
+      state = await (await get('/state')).json();
+    } catch (error) {
+      connection.textContent = 'Reconnecting…';
+      connection.classList.remove('live');
+      motion.hidden = light.hidden = overlay.hidden = true;
+      errorMessage.textContent = error.message;
+      errorMessage.hidden = false;
+      await wait(700);
+      continue;
+    }
     const beam = draw(state, aspect);
+    updateReadouts(state);
     if (model.webcam && aspect) {
       const {brightness, color} = state.led;
       place(spot, brightness > 0 ? beam : null);
@@ -82,8 +117,7 @@ try {
   else if (camera) document.body.classList.add('camera-only');
   else throw Error('No lamp state or camera stream is available.');
 } catch (error) {
-  overlay.hidden = true;
-  const message = document.querySelector('#error');
-  message.textContent = error.message;
-  message.hidden = false;
+  document.querySelector('footer').hidden = overlay.hidden = true;
+  errorMessage.textContent = error.message;
+  errorMessage.hidden = false;
 }
