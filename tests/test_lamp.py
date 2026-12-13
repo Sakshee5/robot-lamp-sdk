@@ -4,8 +4,9 @@ from random import Random
 from unittest.mock import patch
 
 from robot_lamp_sdk import Lamp
-from robot_lamp_sdk.capabilities.compositions import GESTURES
-from robot_lamp_sdk.capabilities.definitions import Composition, Output
+from robot_lamp_sdk.capabilities.base import Capability, Output
+from robot_lamp_sdk.capabilities.nod import Nod
+from robot_lamp_sdk.capabilities.shy import Shy
 from robot_lamp_sdk.body.aiming import aiming_pose
 
 
@@ -14,7 +15,14 @@ class LampTest(unittest.TestCase):
         self.now = 0
         self.lamp = Lamp(lambda: self.now)
 
-    def test_primitive_and_composed_capabilities_share_the_sdk_entry_point(self):
+    def test_every_capability_has_its_own_module_and_common_interface(self):
+        for name, capability in self.lamp.capabilities.items():
+            with self.subTest(name=name):
+                self.assertIsInstance(capability, Capability)
+                self.assertEqual(capability.name, name)
+                self.assertEqual(type(capability).__module__, f"robot_lamp_sdk.capabilities.{name}")
+
+    def test_all_capabilities_share_the_sdk_entry_point(self):
         self.assertEqual(set(self.lamp.capabilities), {
             "move_joints", "set_light", "stop", "nod", "stand", "neutral", "droop", "spin", "dance_gangnam",
             "dance_uptown_funk", "dance_stayin_alive", "excited", "curious", "shy", "blink", "pulse",
@@ -118,8 +126,8 @@ class LampTest(unittest.TestCase):
                 names.append(value)
             return value
 
-        with patch("robot_lamp_sdk.capabilities.idle.choice", choose), \
-                patch("robot_lamp_sdk.capabilities.idle.uniform", rng.uniform):
+        with patch("robot_lamp_sdk.capabilities.idle_shift.choice", choose), \
+                patch("robot_lamp_sdk.capabilities.idle_shift.uniform", rng.uniform):
             for limit in ("minimum", "maximum"):
                 pose = {name: getattr(joint, limit) for name, joint in self.lamp.joints.items()}
                 self.now += self.lamp.execute("move_joints", {"joints": pose})["duration_s"]
@@ -145,8 +153,8 @@ class LampTest(unittest.TestCase):
         def choose(options):
             return pattern if pattern in options else 1
 
-        with patch("robot_lamp_sdk.capabilities.idle.choice", choose), \
-                patch("robot_lamp_sdk.capabilities.idle.uniform", side_effect=lambda low, high: (low + high) / 2):
+        with patch("robot_lamp_sdk.capabilities.idle_shift.choice", choose), \
+                patch("robot_lamp_sdk.capabilities.idle_shift.uniform", side_effect=lambda low, high: (low + high) / 2):
             pattern = "look_around"
             duration = self.lamp.execute("idle_shift", {})["duration_s"]
             self.now = 0.45
@@ -170,10 +178,19 @@ class LampTest(unittest.TestCase):
                 self.assertLess(abs(after), abs(before))
             self.assertLess(shakes[-1].end - shakes[0].start, 1.3)
 
-    def test_duplicate_composition_cannot_replace_a_primitive(self):
-        with patch.dict(GESTURES, set_light=Composition("set_light", {})):
+    def test_duplicate_capability_cannot_replace_another(self):
+        with patch.object(Nod, "name", "set_light"):
             with self.assertRaisesRegex(ValueError, "Duplicate capability name: set_light"):
                 Lamp()
+
+    def test_mismatched_output_claims_do_not_interrupt_playback(self):
+        dance = self.lamp.start("dance_gangnam", {})
+        with patch.object(Nod, "outputs", (Output.LIGHT,)):
+            with self.assertRaisesRegex(ValueError, "declared outputs"):
+                self.lamp.start("nod", {})
+        self.assertEqual(self.lamp.state()["motion"], "dance_gangnam")
+        self.assertEqual(self.lamp.state()["light_effect"], "dance_gangnam")
+        self.assertEqual(dance.poll()["status"], "running")
 
     def test_expressive_gestures_return_to_the_callers_pose_and_light(self):
         pose = {name: joint.minimum for name, joint in self.lamp.joints.items()}
@@ -230,8 +247,10 @@ class LampTest(unittest.TestCase):
             self.now = begin + duration + 1e-9
             self.assertEqual(self.lamp.state(), initial)
 
-    def test_all_behaviors_stay_within_urdf_limits_and_speeds(self):
-        for name in (*GESTURES, "idle_shift"):
+    def test_motion_capabilities_stay_within_urdf_limits_and_speeds(self):
+        for name, capability in self.lamp.capabilities.items():
+            if Output.MOTION not in capability.outputs or capability.parameters != Capability.parameters:
+                continue
             with self.subTest(name=name):
                 duration = self.lamp.execute(name, {})["duration_s"]
                 begin = self.now
@@ -326,19 +345,22 @@ class LampTest(unittest.TestCase):
         self.assertEqual(stopped["joints_deg"]["base.yaw"], 50)
 
     def test_invalid_custom_beat_does_not_interrupt_existing_gesture(self):
-        invalid = Composition("nod", {Output.MOTION: lambda pose: [(0.5, {"neck.yaw": 300})]})
-        with patch.dict(GESTURES, nod=invalid):
-            self.lamp = Lamp(lambda: self.now)
+        class InvalidNod(Nod):
+            def run(self, body, arguments):
+                return body.play(motion=[(0.5, {"neck.yaw": 300})])
+
+        self.lamp.capabilities["nod"] = InvalidNod()
         self.lamp.execute("dance_gangnam", {})
         with self.assertRaises(ValueError):
             self.lamp.execute("nod", {})
         self.assertEqual(self.lamp.state()["motion"], "dance_gangnam")
 
     def test_invalid_second_track_aborts_entire_behavior(self):
-        invalid = Composition("shy", {**GESTURES["shy"].tracks,
-                                     Output.LIGHT: lambda light: [(0.3, {"brightness": 2})]})
-        with patch.dict(GESTURES, shy=invalid):
-            self.lamp = Lamp(lambda: self.now)
+        class InvalidShy(Shy):
+            def run(self, body, arguments):
+                return body.play(motion=[(0.5, {"neck.yaw": 12})], light=[(0.3, {"brightness": 2})])
+
+        self.lamp.capabilities["shy"] = InvalidShy()
         before = self.lamp.state()
         with self.assertRaises(ValueError):
             self.lamp.execute("shy", {})

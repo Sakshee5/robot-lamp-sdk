@@ -45,11 +45,21 @@ A resource is something an operation can read or control. A capability is an ope
 | `audio.input` | Shared read | Latest mono float32 block, about 20 ms at the declared sample rate |
 | `audio.output` | Exclusive write | Mono float32 samples in [−1, 1] at the declared sample rate |
 
-The [native catalog](../src/capabilities/catalog.py) records which output tracks each capability drives. The [adapter](../adapter/capabilities.py) translates motion to `lamp.motion` and lighting to `lamp.led` for controller discovery. Profile validation checks that all required outputs exist. Only the controller uses claims to arbitrate requests.
+Each [capability](../src/capabilities/base.py) declares the outputs it drives. The [registry](../src/capabilities/registry.py) creates one instance per lamp. The [adapter](../adapter/capabilities.py) translates motion to `lamp.motion` and lighting to `lamp.led` for controller discovery. Profile validation checks that all required outputs exist. Only the controller uses claims to arbitrate requests.
 
 Both SDK launch modes replace each affected output immediately. For example, starting a nod during a dance replaces its motion while the dance lighting continues. The native lamp tracks each output's current playback so an old handle can never cancel its replacement. The dance handle stays running until its remaining lighting ends, then reports `cancelled` because the motion was interrupted. The `stop` command freezes both lamp outputs across clients. Speaker playback replaces earlier audio independently.
 
 A behavior profile can list a published skill such as `nod` directly. More complex behaviors add policy. For example, `acknowledge` borrows motion from `follow_object`, nods three times and returns control. The SDK knows how to nod. The controller decides whether a nod can interrupt another task.
+
+## Adding a lamp capability
+
+Start with [nod.py](../src/capabilities/nod.py) for motion or [shy.py](../src/capabilities/shy.py) for synchronized motion and light.
+
+1. Create `src/capabilities/<command>.py` and subclass `Capability`. Set `name` to the filename stem, write a description and declare the outputs. Commands take no arguments by default. For parameters, see [set_light.py](../src/capabilities/set_light.py).
+2. Implement `run(self, body, arguments)`. Read the starting pose and LED settings from `body.pose` and `body.light`. Return one `body.play(...)` call with a list of `(seconds, targets)` pairs for each declared output. Unspecified joints and light settings keep their previous values.
+3. Import and instantiate the class in [registry.py](../src/capabilities/registry.py). Add the command to the inventory test and cover its behavior in [test_lamp.py](../tests/test_lamp.py). Profiles with `capabilities: all` pick it up automatically. For commands with arguments, also check the input format in [adapter/capabilities.py](../adapter/capabilities.py).
+
+`robot.start("nod")` asks the lamp to validate the arguments and call `Nod.run` under the lamp lock. Keep `run` short and avoid sleeping or waiting for movement. [Playback](../src/body/playback.py) validates all tracks, applies joint speed limits and returns a separate handle for each call. Use that handle to poll or cancel the run.
 
 ## Why following stays in the controller
 
@@ -75,7 +85,8 @@ For `capture_frame`, the SDK reads the latest buffered image and its timestamp t
 | [src/body/](../src/body/) | Pointing, speed-limited timelines and lamp execution |
 | [src/camera/](../src/camera/) and [src/audio/](../src/audio/) | Physical camera and audio drivers |
 | [sim/dashboard.py](../sim/dashboard.py) and [sim/camera_preview.py](../sim/camera_preview.py) | Read-only lamp view and live camera preview |
-| [src/capabilities/](../src/capabilities/) | Primitive actions, gestures, idle movement and synchronized dance scores |
+| [src/capabilities/](../src/capabilities/) | One class and file per lamp command, plus the base class, registry and shared dance helpers |
+| [src/utils/validation.py](../src/utils/validation.py) | Build and validate argument schemas shared by the lamp and adapter |
 | [sim/robot/](../sim/robot/) | Model geometry, URDF, joint limits and mesh assets |
 | [sim/viewer/](../sim/viewer/) | Three.js scene shared by the standalone viewer and controller dashboard |
 | [adapter/resources.py](../adapter/resources.py) | Public resource names, data formats and access modes |

@@ -1,4 +1,4 @@
-"""Build and validate the JSON parameter schemas used by action arguments."""
+"""Build and validate the JSON parameter schemas used by lamp capabilities."""
 
 import math
 import re

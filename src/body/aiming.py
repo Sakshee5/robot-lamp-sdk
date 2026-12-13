@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from math import atan2, cos, degrees, hypot, isfinite, radians, sin, tan
 
-from robot_lamp_sdk.action_schema import fields, number
+from ..utils.validation import fields, number
 from ..sim.robot.lamp_model import ARM
 
 

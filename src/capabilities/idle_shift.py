@@ -2,9 +2,9 @@
 
 from random import choice, uniform
 
-from ..sim.robot.lamp_model import offset_pose
 from ..body.timeline import Timeline
-from .definitions import Composition, Output
+from ..sim.robot.lamp_model import offset_pose
+from .base import Capability, Output
 
 
 # Each beat gives travel time in seconds and joint offsets in degrees.
@@ -40,18 +40,25 @@ PATTERNS = {
 }
 
 
-def idle_gesture():
-    # Each lamp plays every pattern once per round, including an occasional fidget.
-    remaining = []
-    previous = None
+class IdleShift(Capability):
+    name = "idle_shift"
+    description = "Make a small spontaneous glance, sway, fidget or stretch and settle back."
+    outputs = (Output.MOTION,)
 
-    def score(start):
-        nonlocal previous
-        if not remaining:
-            remaining.extend(PATTERNS)
-        pattern = choice([name for name in remaining if name != previous])
-        remaining.remove(pattern)
-        previous = pattern
+    def __init__(self):
+        # Each lamp plays every pattern once per round.
+        self.remaining = []
+        self.previous = None
+
+    def run(self, body, arguments):
+        return body.play(motion=self._shift(body.pose))
+
+    def _shift(self, start):
+        if not self.remaining:
+            self.remaining.extend(PATTERNS)
+        pattern = choice([name for name in self.remaining if name != self.previous])
+        self.remaining.remove(pattern)
+        self.previous = pattern
 
         direction = choice((-1, 1))
         amplitude = uniform(0.85, 1.15)
@@ -67,27 +74,24 @@ def idle_gesture():
         beats.extend([(uniform(0.65, 1.0), start), (uniform(0.15, 0.65), start)])
         return beats
 
-    return Composition("idle_shift", {Output.MOTION: score},
-                       description="Make a small spontaneous glance, sway, fidget or stretch and settle back.")
-
-
-def idle_window(start, now, seconds, speeds, score):
-    """Fit whole shifts and a final settling movement inside one activity window."""
-    remaining = seconds
-    beats = []
-    while remaining >= 0.5:
-        shift = Timeline(start, 0, score(start), speeds)
-        if shift.end > remaining:
-            # A shorter last glance can still ease to a stop at the starting pose.
-            first = shift.segments[0]
-            half = remaining / 2
-            scale = min(1, half / first.end)
-            glance = {joint: angle + (first.target[joint] - angle) * scale for joint, angle in start.items()}
-            beats.extend([(half, glance), (half, start)])
-            remaining = 0
-            break
-        beats.extend((s.end - s.start, s.target) for s in shift.segments)
-        remaining -= shift.end
-    if remaining > 0:
-        beats.append((remaining, start))
-    return Timeline(start, now, beats, speeds)
+    def play_window(self, body, seconds):
+        """Fit whole shifts and a final settling movement inside one activity window."""
+        start = body.pose
+        remaining = seconds
+        beats = []
+        while remaining >= 0.5:
+            shift = Timeline(start, 0, self._shift(start), body.speeds)
+            if shift.end > remaining:
+                # A shorter last glance can still ease to a stop at the starting pose.
+                first = shift.segments[0]
+                half = remaining / 2
+                scale = min(1, half / first.end)
+                glance = {joint: angle + (first.target[joint] - angle) * scale for joint, angle in start.items()}
+                beats.extend([(half, glance), (half, start)])
+                remaining = 0
+                break
+            beats.extend((s.end - s.start, s.target) for s in shift.segments)
+            remaining -= shift.end
+        if remaining > 0:
+            beats.append((remaining, start))
+        return body.play(motion=beats)

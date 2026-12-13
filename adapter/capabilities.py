@@ -1,6 +1,6 @@
 """Translate native output tracks into controller claims, without duplicating scores."""
 from ..body.aiming import IMAGE_POINT
-from ..capabilities.definitions import Output
+from ..capabilities.base import Output
 
 
 OUTPUT_RESOURCE = {Output.MOTION: "lamp.motion", Output.LIGHT: "lamp.led"}

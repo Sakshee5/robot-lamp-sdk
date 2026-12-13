@@ -126,7 +126,7 @@ The SDK encodes its latest buffered image and returns the PNG with the camera's 
 
 For object following and other coordinated behaviors, the optional [behavior controller](https://github.com/Sakshee5/robot-behavior-controllers) uses the same `lamp_noodle/laptop` name and a local YOLO26n model.
 
-See [Architectural decisions](docs/architectural_decisions.md) for data formats and device ownership.
+See [Adding a lamp capability](docs/architectural_decisions.md#adding-a-lamp-capability) for the file layout and playback interface, and [Architectural decisions](docs/architectural_decisions.md) for data formats and device ownership.
 
 ## Tests
 

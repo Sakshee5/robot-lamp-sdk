@@ -1,1 +1,1 @@
-"""Primitive and composed capabilities exposed by the lamp SDK."""
+"""One module per lamp capability. See base.py and registry.py."""

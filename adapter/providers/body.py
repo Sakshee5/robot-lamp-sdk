@@ -1,7 +1,7 @@
 """Translate the native lamp catalog into controller operations."""
 from time import monotonic
 
-from ...action_schema import validate
+from ...utils.validation import validate
 from ...body.aiming import Calibration, IMAGE_POINT
 from ...robot import Robot
 from ..capabilities import operations_for

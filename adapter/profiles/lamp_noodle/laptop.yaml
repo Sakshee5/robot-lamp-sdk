@@ -13,8 +13,10 @@ camera:
 
 microphone:
   sample_rate: 48000
-  resources: [audio.input]
+  resources:
+    - audio.input
 
 speaker:
   sample_rate: 48000
-  resources: [audio.output]
+  resources:
+    - audio.output
