@@ -1,7 +1,7 @@
-from .base import Capability
+from .base import BodyCapability
 
 
-class Nod(Capability):
+class Nod(BodyCapability):
     name = "nod"
     description = "Dip the shade and lift it back in acknowledgment."
 

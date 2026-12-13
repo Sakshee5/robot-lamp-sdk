@@ -1,7 +1,7 @@
-from .base import Capability
+from .base import BodyCapability
 
 
-class Stand(Capability):
+class Stand(BodyCapability):
     name = "stand"
     description = "Straighten up and hold the upright pose."
 

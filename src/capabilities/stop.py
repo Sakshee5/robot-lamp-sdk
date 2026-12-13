@@ -1,7 +1,7 @@
-from .base import Capability
+from .base import BodyCapability
 
 
-class Stop(Capability):
+class Stop(BodyCapability):
     name = "stop"
     description = "Hold the current pose and brightness and stop speaker playback."
 

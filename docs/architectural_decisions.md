@@ -113,11 +113,11 @@ A single handle covers motion, light and audio. It completes after all three fin
 
 ## Adding a lamp capability
 
-For a device command, subclass `RobotCapability` and implement `start(robot, arguments)` as in [capture_frame.py](../src/capabilities/capture_frame.py). Register it in `robot_capabilities` when the necessary hardware is configured. A command that also needs a body score can extend `Capability` and override `start` to coordinate drivers as in [the dances](../src/capabilities/_dance.py).
+For a device command, subclass `RobotCapability` and implement `start(robot, arguments)` as in [capture_frame.py](../src/capabilities/capture_frame.py). Register it in `robot_capabilities` when the necessary hardware is configured. A command that also needs a body score can extend `BodyCapability` and override `start` to coordinate drivers as in [the dances](../src/capabilities/_dance.py).
 
 For a body score, start with [nod.py](../src/capabilities/nod.py) for motion or [shy.py](../src/capabilities/shy.py) for synchronized motion and light.
 
-1. Create `src/capabilities/<command>.py` and subclass `Capability`. Set `name` to the filename stem and write a description. Commands take no arguments by default. For parameters, see [set_light.py](../src/capabilities/set_light.py).
+1. Create `src/capabilities/<command>.py` and subclass `BodyCapability`. Set `name` to the filename stem and write a description. Commands take no arguments by default. For parameters, see [set_light.py](../src/capabilities/set_light.py).
 2. Implement `run(self, body, arguments)`. Read the starting pose and LED settings from `body.pose` and `body.light`. Return one `body.play(...)` call with a list of `(seconds, targets)` pairs for motion, light or both. Unspecified joints and light settings keep their previous values.
 3. Import and instantiate the class in [registry.py](../src/capabilities/registry.py). Add the command to the inventory test and cover its behavior in [test_lamp.py](../tests/test_lamp.py). The native command is ready to use.
 4. To expose it to the controller, add its input schema ID and required resources to `ROBOT_OPERATIONS` in [adapter/capabilities.py](../adapter/capabilities.py). Verify the advertised claims against playback in [test_adapter.py](../tests/test_adapter.py). A behavior profile can list a published command such as `nod` directly.

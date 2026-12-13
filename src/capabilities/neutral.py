@@ -1,8 +1,8 @@
 from ..sim.robot.lamp_model import NEUTRAL_POSE_DEG
-from .base import Capability
+from .base import BodyCapability
 
 
-class Neutral(Capability):
+class Neutral(BodyCapability):
     name = "neutral"
     description = "Return to the resting pose and hold it."
 

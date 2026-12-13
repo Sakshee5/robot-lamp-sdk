@@ -1,8 +1,8 @@
 from ..utils.validation import fields, number
-from .base import Capability
+from .base import BodyCapability
 
 
-class SetLight(Capability):
+class SetLight(BodyCapability):
     name = "set_light"
     description = ("Set bulb brightness from 0 to 1, its RGB hex color, or both. "
                    "Omitted settings keep their current values.")

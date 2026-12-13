@@ -1,7 +1,7 @@
-from .base import Capability
+from .base import BodyCapability
 
 
-class Shy(Capability):
+class Shy(BodyCapability):
     name = "shy"
     description = "Turn away and dim, then peek back as the light returns."
 

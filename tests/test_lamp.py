@@ -4,7 +4,7 @@ from random import Random
 from unittest.mock import patch
 
 from robot_lamp_sdk import Lamp
-from robot_lamp_sdk.capabilities.base import Capability
+from robot_lamp_sdk.capabilities.base import BodyCapability
 from robot_lamp_sdk.capabilities.nod import Nod
 from robot_lamp_sdk.capabilities.shy import Shy
 from robot_lamp_sdk.body.aiming import aiming_pose
@@ -18,7 +18,7 @@ class LampTest(unittest.TestCase):
     def test_every_capability_has_its_own_module_and_common_interface(self):
         for name, capability in self.lamp.capabilities.items():
             with self.subTest(name=name):
-                self.assertIsInstance(capability, Capability)
+                self.assertIsInstance(capability, BodyCapability)
                 self.assertEqual(capability.name, name)
                 self.assertEqual(type(capability).__module__, f"robot_lamp_sdk.capabilities.{name}")
 
@@ -249,7 +249,7 @@ class LampTest(unittest.TestCase):
 
     def test_motion_capabilities_stay_within_urdf_limits_and_speeds(self):
         for name, capability in self.lamp.capabilities.items():
-            if capability.parameters != Capability.parameters:
+            if capability.parameters != BodyCapability.parameters:
                 continue
             with self.subTest(name=name):
                 duration = self.lamp.execute(name, {})["duration_s"]

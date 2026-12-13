@@ -4,7 +4,7 @@ from random import choice, uniform
 
 from ..body.timeline import Timeline
 from ..sim.robot.lamp_model import offset_pose
-from .base import Capability
+from .base import BodyCapability
 
 
 # Each beat gives travel time in seconds and joint offsets in degrees.
@@ -40,7 +40,7 @@ PATTERNS = {
 }
 
 
-class IdleShift(Capability):
+class IdleShift(BodyCapability):
     name = "idle_shift"
     description = "Make a small spontaneous glance, sway, fidget or stretch and settle back."
 

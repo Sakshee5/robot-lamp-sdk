@@ -1,10 +1,10 @@
 from ..body.aiming import BASE_POINT, require_aiming_pose
 from ..sim.robot.lamp_model import NEUTRAL_POSE_DEG
 from ..utils.validation import fields
-from .base import Capability
+from .base import BodyCapability
 
 
-class GreetPerson(Capability):
+class GreetPerson(BodyCapability):
     name = "greet_person"
     description = "Turn toward the supplied lamp-base point, blink, then return to rest."
     parameters = fields({"target": BASE_POINT}, required=("target",))

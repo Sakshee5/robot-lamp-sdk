@@ -1,7 +1,7 @@
-from .base import Capability
+from .base import BodyCapability
 
 
-class Curious(Capability):
+class Curious(BodyCapability):
     name = "curious"
     description = "Glance sideways, pause and lean in for a closer look."
 

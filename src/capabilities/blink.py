@@ -1,7 +1,7 @@
-from .base import Capability
+from .base import BodyCapability
 
 
-class Blink(Capability):
+class Blink(BodyCapability):
     name = "blink"
     description = "Flash off and on, then restore the starting brightness."
 

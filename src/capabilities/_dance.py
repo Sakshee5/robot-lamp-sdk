@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from ..sim.robot.lamp_model import offset_pose
 from ..audio.music import soundtrack
 from ..utils.validation import validate
-from .base import Capability
+from .base import BodyCapability
 
 
 class DancePlayback:
@@ -34,7 +34,7 @@ class DancePlayback:
             self.body.cancel()
 
 
-class Dance(Capability):
+class Dance(BodyCapability):
     recording: str
 
     def start(self, robot, arguments):

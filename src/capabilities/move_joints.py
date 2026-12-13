@@ -1,11 +1,11 @@
 from ..utils.validation import fields, number
-from .base import Capability
+from .base import BodyCapability
 
 
 DEFAULT_JOINT_DURATION_S = 0.5
 
 
-class MoveJoints(Capability):
+class MoveJoints(BodyCapability):
     name = "move_joints"
     description = "Move selected joints to absolute angles in degrees."
 

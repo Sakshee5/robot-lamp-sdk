@@ -19,7 +19,7 @@ class RobotCapability(ABC):
         """Start this command on the robot and return its handle."""
 
 
-class Capability(RobotCapability):
+class BodyCapability(RobotCapability):
     """A command with a motion or lighting score for the lamp driver."""
 
     def start(self, robot, arguments):

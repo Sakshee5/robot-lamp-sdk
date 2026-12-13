@@ -1,8 +1,8 @@
 from ..sim.robot.lamp_model import NEUTRAL_POSE_DEG
-from .base import Capability
+from .base import BodyCapability
 
 
-class Spin(Capability):
+class Spin(BodyCapability):
     name = "spin"
     description = "Move to neutral, sweep the base left and right, then return to neutral."
 

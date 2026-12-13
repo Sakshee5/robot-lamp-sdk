@@ -1,7 +1,7 @@
-from .base import Capability
+from .base import BodyCapability
 
 
-class Excited(Capability):
+class Excited(BodyCapability):
     name = "excited"
     description = "Tuck down, spring up and perk the shade in delight."
 

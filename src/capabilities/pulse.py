@@ -1,7 +1,7 @@
-from .base import Capability
+from .base import BodyCapability
 
 
-class Pulse(Capability):
+class Pulse(BodyCapability):
     name = "pulse"
     description = "Fade to dark, up to full, then back to the starting brightness."
 

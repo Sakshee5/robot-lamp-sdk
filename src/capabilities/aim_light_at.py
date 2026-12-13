@@ -1,6 +1,6 @@
 from ..body.aiming import BASE_POINT, IMAGE_POINT, require_aiming_pose
 from ..utils.validation import fields, validate
-from .base import Capability
+from .base import BodyCapability
 from .move_joints import DEFAULT_JOINT_DURATION_S
 
 
@@ -8,7 +8,7 @@ PAN_TILT = fields({axis: {"type": "number"} for axis in ("right_deg", "down_deg"
                   required=("right_deg", "down_deg"))
 
 
-class AimLightAt(Capability):
+class AimLightAt(BodyCapability):
     name = "aim_light_at"
     description = "Aim at a base-frame point, normalized image point, or relative pan and tilt."
     parameters = {"type": "object", "anyOf": [BASE_POINT, IMAGE_POINT, PAN_TILT]}

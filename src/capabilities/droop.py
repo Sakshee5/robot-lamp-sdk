@@ -1,7 +1,7 @@
-from .base import Capability
+from .base import BodyCapability
 
 
-class Droop(Capability):
+class Droop(BodyCapability):
     name = "droop"
     description = "Lower the shade into a slouch and hold it."
 

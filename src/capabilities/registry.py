@@ -4,7 +4,7 @@ from copy import deepcopy
 
 from ..utils.validation import check_schema
 from .aim_light_at import AimLightAt
-from .base import Capability
+from .base import BodyCapability
 from ._dance import Dance
 from .capture_frame import CaptureFrame
 from .play_audio import PlayAudio
@@ -42,7 +42,7 @@ def robot_capabilities(robot):
     return commands
 
 
-def build_registry(joints) -> dict[str, Capability]:
+def build_registry(joints) -> dict[str, BodyCapability]:
     capabilities = (
         MoveJoints(joints),
         AimLightAt(),
