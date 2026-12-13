@@ -1,144 +1,103 @@
 # Building Noodle
 
-Noodle is an expressive robot desk lamp you can run in a browser simulator. Ask it to nod and it dips its shade. Ask it to look shy and it folds its arm, dims the bulb, then peeks back up. The lamp moves in 3D on screen.
+Noodle is a robot desk lamp that expresses itself through movement and light. When it’s curious, it glances sideways, pauses, then leans in for a closer look. When it’s shy, it turns away, dims its bulb, and peeks back over its arm.
 
-To take this robot from a static presence controlled by commands to dynamic presence that talks and reacts to you, serve the SDK to sibling repository [behavior_controllers](https://github.com/Sakshee5/robot-behavior-controllers)
+<p align="center">
+  <img src="sim/robot/dummy-lamp.png" width="440" alt="Noodle, a white desk lamp with a jointed arm, casting a warm pool of light in the 3D simulator">
+</p>
 
-## Running the SDK
-For a new checkout, install the viewer once with
+Control Noodle from Python and watch it move in your browser. The lamp is simulated. The webcam, microphone, and speaker are real and optional.
+
+## Quick start
+
+Install [uv](https://docs.astral.sh/uv/) and [Node.js](https://nodejs.org/) with npm. Open PowerShell in the SDK directory and install the viewer once.
+
 ```powershell
 npm.cmd --prefix sim ci --ignore-scripts
 ```
 
-Python dependencies install automatically with `uv run`. Run this in `robot_lamp_sdk` to open a Python prompt and the read-only simulator.
+Choose one way to launch. `uv` installs the Python dependencies on the first run.
 
-```powershell
-uv run noodle
+| To use | Run |
+| --- | --- |
+| The lamp with your webcam, microphone, and speaker | `uv run noodle` |
+| Just the simulated lamp | `uv run noodle --camera none --no-microphone --no-speaker` |
+
+The browser shows the lamp. The terminal gives you a Python prompt with `robot` ready to use. Try these commands **one at a time** so each gesture can finish.
+
+```python
+robot.execute("curious")
+robot.execute("shy")
+robot.execute("nod")
 ```
 
-The simulator shows the 3D lamp and a live camera preview. Use the Python prompt for all commands. The webcam, microphone and speaker start by default. On Windows, Noodle looks for the integrated webcam and skips RealSense devices, even when the RealSense is camera 0.
+If the browser doesn’t open, use the URL printed in the terminal. Type `exit()` at the Python prompt to quit and release the devices. Closing the tab leaves the robot running.
 
 ## At the Python prompt
 
-Move your hand in front of the webcam to check the preview. Try these commands one at a time.
+### Set the light and aim it
+
+Give Noodle a warm glow, then turn the beam 15° right and 10° down. Inspect `robot.state()` to see the current joint angles and light settings.
 
 ```python
-sorted(robot.capabilities)
-robot.execute("nod")
 robot.execute("set_light", {"brightness": 0.6, "color": "#ffb366"})
 robot.execute("aim_light_at", {"right_deg": 15, "down_deg": 10})
-robot.execute("dance_gangnam")
-robot.execute("stop")
 robot.state()
 ```
 
-The three dances play [bundled WAV clips](src/audio/assets/) through the configured speaker. Try `robot.execute("dance_stayin_alive")` or `robot.execute("dance_uptown_funk")` for the other recordings. The SDK converts the 44.1 kHz audio to the speaker rate. With `--no-speaker` the robot omits these dances. To interrupt just one dance, keep its handle and call `dance.cancel()`.
+### Play a dance
+
+With a speaker enabled, try `dance_gangnam`, `dance_stayin_alive`, or `dance_uptown_funk`. Each routine moves the lamp and flashes the light in time with a [bundled recording](src/audio/assets/).
 
 ```python
 dance = robot.start("dance_gangnam")
-dance.poll()
-dance.cancel()
 ```
 
-Check the camera image size, compare microphone peaks while speaking and while quiet, and listen for a short tone.
-
-```python
-timestamp, bgr = robot.camera.latest_frame()
-bgr.shape
-timestamp, samples = robot.microphone.latest_block()
-abs(samples).max()
-robot.speaker.test_tone()
-```
-
-To check or interrupt a motion, use its playback handle. You can also aim at a normalized image point and encode the frame you just read.
-
-```python
-motion = robot.start("nod")
-motion.poll()
-motion.cancel()
-robot.execute("aim_light_at", {"x": 0.5, "y": 0.5, "aspect": bgr.shape[1] / bgr.shape[0]})
-snapshot = robot.capture_frame(bgr).result
-```
+While it plays, try `dance.poll()` to check progress or `dance.cancel()` to stop the routine. See [Understanding capabilities](docs/understanding_capabilities.md) to list available commands, play gestures in sequence, or interrupt an action.
 
 ### Aiming and tracking
 
-Image aiming requires a live camera and calibration. The robot checks the supplied aspect ratio against the current frame before moving. You can use relative angles or base-frame coordinates without a camera.
-
-Image coordinates are absolute in the unmirrored frame. The top left is `(0, 0)` and the center is `(0.5, 0.5)`. Repeating the same point during a move keeps its arrival time. Once there, the receipt reports `already_at_target=True` and `duration_s=0`. A relative command such as `{"right_deg": 15, "down_deg": 0}` turns farther on every call.
-
-The white ring marks the requested point. The glow shows where the **simulated** beam intersects the camera's working plane, 60 cm in front of the lens by default. The glow follows the current joint angles and LED settings. It disappears when the light is off or the beam misses the frame. The overlay leaves camera pixels and captures unchanged. A real camera mount needs its own calibration.
-
-To follow an object, send the center of its latest detection as it moves. For a bounding box in pixels on the original frame, use
-
-```python
-h, w = bgr.shape[:2]
-robot.execute("aim_light_at", {"x": (left + right) / (2 * w),
-                               "y": (top + bottom) / (2 * h), "aspect": w / h})
-```
-
-The controller's `follow_object` behavior handles detection, tracking and retargeting continuously. It uses the same viewer as the Python prompt.
-
-### Checking failures
-
-`execute()` and `start()` raise on invalid arguments, unreachable pointing targets and relative moves beyond a joint limit. Argument and target checks run before playback starts. Gestures such as dances and idle shifts vary their excursions to fit the starting pose. Joint speed limits can extend the movement time.
-
-`execute()` returns a start receipt. Use `start()` and check `handle.poll()` for the final outcome. A later command can replace a running action, which then reports `cancelled`. Device errors raise when reading the stream or polling the affected handle. The service forwards errors as `RuntimeError`. Failed controller runs include a reason and error details when available.
-
-Type `exit()` to release devices. Closing the browser alone leaves Python running. If the tab doesn't open, follow the URL printed in the terminal.
-
-Use `--index N` to override webcam selection, including an explicit `--index 0`. Use `--camera none`, `--no-microphone` or `--no-speaker` to skip a device. Noodle opens the simulator even when all three devices are disabled.
-
-## RealSense in the interactive SDK
-
-```powershell
-uv run noodle --camera realsense
-```
-
-This replaces the webcam and keeps audio enabled. Use `--serial SERIAL` to select a particular RealSense. The simulator previews color. One pipeline supplies BGR images, aligned depth in metres and XYZ points calculated on demand.
+With a camera enabled, aim at the center of the preview. Use the live frame’s width and height so the target matches the camera.
 
 ```python
 timestamp, bgr = robot.camera.latest_frame()
-timestamp, (bgr, depth_m) = robot.camera.latest_rgbd()
-timestamp, xyz_m = robot.camera.latest_pointcloud()
+height, width = bgr.shape[:2]
+robot.execute("aim_light_at", {"x": 0.5, "y": 0.5, "aspect": width / height})
 ```
 
-The paired read returns synchronized color and depth. Separate calls can return different timestamps.
+The white ring marks the target. The glow shows where the simulated beam lands. Change `"x": 0.5` to `"x": 0.25` to aim left of center. To follow a moving bottle automatically, [start the behavior controller](#serve-the-laptop-profile).
+
+### Choose and check devices
+
+You can use `--camera none`, `--no-microphone`, and `--no-speaker` independently. Exit the prompt before relaunching with different options.
+
+| Task | What to try |
+| --- | --- |
+| Choose a webcam | `uv run noodle --index 0`. On Windows, automatic selection prefers the integrated webcam and skips RealSense devices. |
+| Check the microphone | Run `timestamp, samples = robot.microphone.latest_block()` and inspect `abs(samples).max()`. Read a fresh block to compare speech with silence. |
+| Check the speaker | Run `robot.speaker.test_tone()` for a short tone. |
+| Save a snapshot or read depth | See [Camera examples](docs/understanding_capabilities.md#camera-examples) for PNG capture and RealSense. |
 
 ## Serve the laptop profile
 
-Exit the interactive prompt before starting the service.
+Use the [behavior controller](https://github.com/Sakshee5/robot-behavior-controllers) to coordinate actions such as following an object while briefly pausing to nod. The controller runs separately and connects to Noodle through the lamp adapter.
+
+The [laptop profile](adapter/profiles/lamp_noodle/laptop.yaml) uses the webcam, microphone, and speaker. The controller also needs a local YOLO26n ONNX model for object detection. To try the controller without those devices or the model, [create a desk profile](docs/adapter.md#create-a-profile-without-peripherals).
+
+Exit the Python prompt and start the laptop service from the SDK directory.
 
 ```powershell
 uv run robot serve lamp_noodle/laptop
 ```
 
-`robot serve` listens on port 8764 and prints the read-only simulator URL without opening a browser. The simulator uses a separate, automatically selected port. Open the printed URL directly or use the simulator embedded in the behavior controller dashboard. The service runs independently of the controller. Press Ctrl+C to shut it down.
+Wait for `READY`. Open the printed simulator URL or [connect the controller in a second terminal](docs/adapter.md#connect-the-behavior-controller). The service keeps running until you press Ctrl+C.
 
-The [laptop profile](adapter/profiles/lamp_noodle/laptop.yaml) publishes all [mapped robot operations](adapter/capabilities.py), lamp state, webcam RGB, microphone input and speaker output. It excludes RGB-D and point clouds.
+## For developers
 
-Both launch modes start a valid command immediately. A second `nod` restarts from the current pose. A `blink` continues through a nod. New audio replaces current playback. These rules also apply across service clients. To play two complete nods, wait for the first to finish before starting the next.
+- [Architecture](docs/architectural_decisions.md) explains how the SDK, adapter, and controller divide responsibility and [how to add a capability](docs/architectural_decisions.md#adding-a-lamp-capability).
+- [Lamp adapter](docs/adapter.md) covers device profiles, resource claims, and Python clients.
 
-Use a handle's `cancel()` to stop only the parts of that action still playing. The `stop` command freezes all motion and lighting and silences the speaker, including actions from other clients. Only the behavior controller arbitrates competing requests routed through it.
-
-The command `uv run robot serve <folder>/<filename>` resolves to `adapter/profiles/<folder>/<filename>.yaml`. You can also pass a YAML path. Inspect the profile without opening hardware with `uv run robot check lamp_noodle/laptop`.
-
-To read the running service from a second SDK terminal, start `uv run python`.
-
-```python
-from robot_lamp_sdk.adapter import connect
-provider, = connect("lamp_noodle", config="laptop")
-with provider.open() as session:
-    snapshot = session.start("capture_frame", {}).poll()["result"]
-    print(snapshot["timestamp"], snapshot["mime_type"])
-```
-
-The SDK encodes its latest buffered image and returns the PNG with the camera's capture timestamp. For raw pixels, use `timestamp, bgr = session.latest("camera.rgb")` inside the same session.
-
-For object following and other coordinated behaviors, the optional [behavior controller](https://github.com/Sakshee5/robot-behavior-controllers) uses the same `lamp_noodle/laptop` name and a local YOLO26n model. From the sibling controller checkout, run `uv run --with-editable ../robot_lamp_sdk behaviors serve lamp_noodle/laptop --adapter lamp` to load this adapter for one run.
-
-See [Adding a lamp capability](docs/architectural_decisions.md#adding-a-lamp-capability) for the file layout and playback interface, and [Architectural decisions](docs/architectural_decisions.md) for data formats and device ownership.
-
-## Tests
+Run the SDK and viewer tests from the repository root.
 
 ```powershell
 uv run python -m unittest discover -s tests
