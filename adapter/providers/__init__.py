@@ -8,7 +8,7 @@ from ...camera import RealSense
 from ...robot import Robot
 from ...utils.validation import validate
 from ..capabilities import ROBOT_OPERATIONS, operations_for
-from ..resources import RESOURCES
+from ..resources import RESOURCES, Stream
 
 
 class Session:
@@ -66,14 +66,12 @@ class RobotAdapter:
             self.resources.append(key)
             if spec.device not in self.devices:
                 self.devices.append(spec.device)
-            if spec.access == "read":
+            if isinstance(spec, Stream):
+                self.readers[key] = getattr(device, spec.method)
                 info = {"output": spec.schema, "claims": {key: spec.access}}
                 if key == "lamp.state":
                     info["role"] = "state"
-                    self.readers[key] = lambda: (self.robot.body.clock(), self.robot.state())
-                else:
-                    self.readers[key] = getattr(device, spec.method)
-                if key == "audio.input":
+                elif key == "audio.input":
                     info["sample_rate"] = device.sample_rate
                 self.streams[key] = info
         if not self.resources:
@@ -87,7 +85,11 @@ class RobotAdapter:
                 return False
             if key == "camera.pointcloud" and not device.pointcloud:
                 return False
-        return spec.method is None or callable(getattr(device, spec.method, None))
+        if isinstance(spec, Stream):
+            return callable(getattr(device, spec.method, None))
+        if key == "audio.output":
+            return callable(getattr(device, "play", None))
+        return True
 
     def describe(self):
         return {"version": 1, "robot_id": self.robot_id, "provider": self.name,

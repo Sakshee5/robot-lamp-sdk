@@ -69,6 +69,11 @@ The simulated body and the viewer use the same [robot model](../sim/robot/). The
 
 A resource is something an operation can read or control. A capability is an operation the robot knows how to perform. A behavior decides when to use those operations, how to combine them and what to do when something changes.
 
+Run `uv run robot resources` to list the [resource definitions](../adapter/resources.py) without opening devices.
+
+- A `Stream` names a device, a method that returns `(timestamp, value)`, and the schema ID for that value. For example, `camera.rgb` reads `camera.latest_frame()` and returns an image in the `bgr8.v1` format.
+- A `WriteResource` names the device a command needs to control. Several commands can share it. For example, `nod` takes no arguments and `move_joints` takes joint targets. Both require exclusive access to `lamp.motion`. Run `uv run robot capabilities` to see each command's input and output schemas.
+
 | Resource | Controller access | Meaning |
 |---|---|---|
 | `lamp.motion` | Exclusive write | Five-joint pose and motion timeline |
@@ -147,7 +152,7 @@ For `capture_frame`, the SDK reads the latest buffered image and its timestamp t
 | [src/utils/validation.py](../src/utils/validation.py) | Build and validate argument schemas shared by the lamp and adapter |
 | [sim/robot/](../sim/robot/) | Model geometry, URDF, joint limits and mesh assets |
 | [sim/viewer/](../sim/viewer/) | Three.js scene shared by the standalone viewer and controller dashboard |
-| [adapter/resources.py](../adapter/resources.py) | Public resource names, data formats and access modes |
+| [adapter/resources.py](../adapter/resources.py) | Devices, access modes, stream readers and stream formats |
 | [adapter/capabilities.py](../adapter/capabilities.py) | Map robot commands to schema IDs and required resources |
 | [adapter/profile.py](../adapter/profile.py) | Bind a device selection to a namespace without opening hardware |
 | [adapter/providers/](../adapter/providers/) | Describe selected streams and translate calls to SDK methods |

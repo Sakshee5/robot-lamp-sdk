@@ -1,24 +1,31 @@
 """Public resources selectable by adapter profiles, independent of connected devices."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
-class Resource:
+class Stream:
     device: str
-    method: str | None
+    method: str
     schema: str
-    access: str = "read"
+    access: str = field(default="read", init=False)
 
 
-RESOURCES = {
-    "lamp.motion": Resource("body", None, "joint-motion.v1", "write"),
-    "lamp.led": Resource("body", None, "light.v1", "write"),
-    "lamp.state": Resource("body", "state", "lamp-state.v1"),
-    "camera.rgb": Resource("camera", "latest_frame", "bgr8.v1"),
-    "camera.rgbd": Resource("camera", "latest_rgbd", "aligned-rgbd.v1"),
-    "camera.pointcloud": Resource("camera", "latest_pointcloud", "xyz-metres.v1"),
-    "audio.input": Resource("microphone", "latest_block", "mono-f32.v1"),
-    "audio.output": Resource("speaker", "play", "mono-f32.v1", "write"),
+@dataclass(frozen=True)
+class WriteResource:
+    """Operations declare the commands and schemas for this device."""
+    device: str
+    access: str = field(default="write", init=False)
+
+
+RESOURCES: dict[str, Stream | WriteResource] = {
+    "lamp.motion": WriteResource("body"),
+    "lamp.led": WriteResource("body"),
+    "lamp.state": Stream("body", "latest_state", "lamp-state.v1"),
+    "camera.rgb": Stream("camera", "latest_frame", "bgr8.v1"),
+    "camera.rgbd": Stream("camera", "latest_rgbd", "aligned-rgbd.v1"),
+    "camera.pointcloud": Stream("camera", "latest_pointcloud", "xyz-metres.v1"),
+    "audio.input": Stream("microphone", "latest_block", "mono-f32.v1"),
+    "audio.output": WriteResource("speaker"),
 }
 
 BODY_RESOURCES = tuple(name for name, spec in RESOURCES.items() if spec.device == "body")

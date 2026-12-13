@@ -29,16 +29,22 @@ class Lamp:
         self.aim_target = None
 
     def state(self):
+        return self.latest_state()[1]
+
+    def latest_state(self):
+        """Return the timestamp and lamp state sampled at that instant."""
         with self.lock:
             now = self.clock()
             joints = self.motion.sample(now)
             motion = self.motion_name if now < self.motion.end else None
-            return {"joints_deg": joints,
-                    "is_neutral": motion is None and joints == NEUTRAL_POSE_DEG,
-                    "led": self.light.sample(now),
-                    "aim_target": self.aim_target.copy() if self.aim_target else None,
-                    "motion": motion,
-                    "light_effect": self.light_name if now < self.light.end else None}
+            return now, {
+                "joints_deg": joints,
+                "is_neutral": motion is None and joints == NEUTRAL_POSE_DEG,
+                "led": self.light.sample(now),
+                "aim_target": self.aim_target.copy() if self.aim_target else None,
+                "motion": motion,
+                "light_effect": self.light_name if now < self.light.end else None,
+            }
 
     def _expire(self, now):
         if now >= self.motion.end:

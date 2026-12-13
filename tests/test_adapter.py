@@ -1,11 +1,12 @@
 import json
 import unittest
+from dataclasses import asdict
 from unittest.mock import MagicMock
 
 import numpy as np
 
 from robot_lamp_sdk import Calibration, Robot
-from robot_lamp_sdk.adapter import LampAdapter, RobotAdapter
+from robot_lamp_sdk.adapter import RESOURCES, LampAdapter, RobotAdapter
 from robot_lamp_sdk.adapter.capabilities import ROBOT_OPERATIONS
 
 
@@ -18,6 +19,35 @@ def devices(**options):
 
 
 class TestAdapter(unittest.TestCase):
+    def test_only_streams_declare_readers_and_schemas(self):
+        robot = Robot(camera="realsense", camera_options={"rgbd": True, "pointcloud": True},
+                      microphone=True, speaker=True)
+        adapter = RobotAdapter("test", robot=robot)
+        for name, spec in RESOURCES.items():
+            with self.subTest(resource=name):
+                if spec.access == "write":
+                    self.assertEqual(asdict(spec), {"device": spec.device, "access": "write"})
+                    self.assertNotIn(name, adapter.streams)
+                else:
+                    self.assertEqual(adapter.streams[name]["output"], spec.schema)
+                    self.assertEqual(adapter.readers[name], getattr(getattr(robot, spec.device), spec.method))
+
+    def test_state_timestamp_and_pose_use_one_clock_read(self):
+        clock = MagicMock(return_value=12.5)
+        adapter = LampAdapter("test", clock=clock)
+        with adapter.open() as session:
+            clock.reset_mock()
+            stamp, state = session.latest("lamp.state")
+            clock.assert_called_once_with()
+            self.assertEqual(stamp, 12.5)
+            self.assertEqual(state, adapter.robot.state())
+
+    def test_speaker_requires_playback_support(self):
+        robot = Robot(speaker=object())
+        self.assertNotIn("audio.output", RobotAdapter("test", robot=robot).resources)
+        with self.assertRaisesRegex(ValueError, "cannot provide audio.output"):
+            RobotAdapter("test", robot=robot, resources=["audio.output"])
+
     def test_claims_match_every_published_command_including_instant_changes(self):
         robot = devices(clock=lambda: 0)
         adapter = RobotAdapter("test", robot=robot)

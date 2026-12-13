@@ -16,22 +16,22 @@ class Operation:
 MOTION = ("lamp.motion",)
 LIGHT = ("lamp.led",)
 GESTURE = MOTION + LIGHT
-DANCE = GESTURE + ("audio.output",)
+ALL_OUTPUTS = GESTURE + ("audio.output",)
 
 ROBOT_OPERATIONS = {
     "move_joints": Operation(MOTION, "joint-targets.v1"),
     "aim_light_at": Operation(("camera.rgb", "lamp.motion"), "image-point.v1"),
     "set_light": Operation(LIGHT, "light.v1"),
-    "stop": Operation(GESTURE + ("audio.output",)),
+    "stop": Operation(ALL_OUTPUTS),
     "greet_person": Operation(GESTURE, "greeting-target.v1"),
     "nod": Operation(MOTION),
     "stand": Operation(MOTION),
     "neutral": Operation(MOTION),
     "droop": Operation(MOTION),
     "spin": Operation(MOTION),
-    "dance_gangnam": Operation(DANCE),
-    "dance_uptown_funk": Operation(DANCE),
-    "dance_stayin_alive": Operation(DANCE),
+    "dance_gangnam": Operation(ALL_OUTPUTS),
+    "dance_uptown_funk": Operation(ALL_OUTPUTS),
+    "dance_stayin_alive": Operation(ALL_OUTPUTS),
     "excited": Operation(MOTION),
     "curious": Operation(MOTION),
     "shy": Operation(GESTURE),
