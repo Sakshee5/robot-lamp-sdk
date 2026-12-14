@@ -69,6 +69,7 @@ async function preview() {
       if (document.body.classList.contains('embedded')) caption.textContent = 'Offline';
       overlay.hidden = true;
       image.hidden = true;
+      image.removeAttribute('src');
       message.hidden = false;
       message.textContent = error.message + ' · Retrying…';
       await wait(700);

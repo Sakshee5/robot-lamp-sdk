@@ -1,6 +1,6 @@
 """Compatibility constructor for camera-only deployments."""
 from ...robot import Robot
-from . import RobotAdapter
+from .robot import RobotAdapter
 
 
 class CameraAdapter(RobotAdapter):

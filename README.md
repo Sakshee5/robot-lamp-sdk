@@ -92,6 +92,12 @@ uv run robot serve lamp_noodle/laptop
 
 Wait for `READY`. Open the printed simulator URL or [connect the controller in a second terminal](docs/adapter.md#connect-the-behavior-controller). The service keeps running until you press Ctrl+C.
 
+### Controller sleep mode
+
+The regular serve command opens the configured peripherals on startup. Use `uv run robot serve lamp_noodle/laptop --start-asleep` to keep the camera, microphone and speaker closed until a compatible controller wakes the lamp. Use **Wake up** in Behavior Studio outside scheduled sleep hours.
+
+When the controller requests rest, the SDK freezes current playback, saves the light setting, switches the light off, closes peripheral drivers and hides the preview. The controller can still run droop and neutral. Other adapter clients can read pose telemetry but cannot move the lamp or access the sensors. A disconnected controller leaves devices closed until a new controller adopts the sleeping session. This coordination applies to the local service. It does not prevent unrelated applications from opening released hardware.
+
 ## For developers
 
 - [Architecture](docs/architectural_decisions.md) explains how the SDK, adapter, and controller divide responsibility and [how to add a capability](docs/architectural_decisions.md#adding-a-lamp-capability).

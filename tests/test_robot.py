@@ -106,6 +106,93 @@ class RobotTests(unittest.TestCase):
                     session.start("aim_light_at", dict(x=.5, y=.5, aspect=4/3))
                 self.assertEqual(nod.poll()["status"], "running")
 
+    def test_rest_requires_both_operations_locally_and_remotely(self):
+        for names in ([], ["droop"], ["neutral"]):
+            provider = RobotAdapter("test", capabilities=names)
+            with self.subTest(names=names):
+                self.assertFalse(provider.describe()["rest_control"])
+                with provider.open() as local:
+                    for attempt in (local.adopt_rest, lambda: local.set_rest(True), lambda: local.set_rest(False)):
+                        with self.assertRaisesRegex(ValueError, "Rest control is unavailable"):
+                            attempt()
+                with running(provider) as port:
+                    remote, = connect("test", port)
+                    with remote.open() as session:
+                        for attempt in (session.adopt_rest, lambda: session.set_rest(True), lambda: session.set_rest(False)):
+                            with self.assertRaisesRegex(RuntimeError, "Rest control is unavailable"):
+                                attempt()
+                self.assertIsNone(provider.robot.rest_owner)
+
+    def test_rest_is_scoped_to_the_advertising_provider(self):
+        lamp = RobotAdapter("test", name="lamp", capabilities=["droop", "neutral"], resources=["lamp.motion"])
+        other = RobotAdapter("test", name="other", capabilities=["blink"], resources=["lamp.led"])
+        with running(other, lamp) as port:
+            first, second = connect("test", port)
+            with first.open() as unsupported, second.open() as supported:
+                with self.assertRaisesRegex(RuntimeError, "Rest control is unavailable"):
+                    unsupported.set_rest(True)
+                supported.set_rest(True)
+                self.assertTrue(supported.adopt_rest())
+                self.assertIsNone(other.robot.rest_owner)
+                supported.set_rest(False)
+
+    def test_rest_closes_drivers_and_excludes_other_clients(self):
+        microphone = MagicMock(sample_rate=48000)
+        robot = simulated(microphone=microphone)
+        adapter = RobotAdapter("test", robot=robot)
+        initial = robot.state()["led"]
+        with running(adapter) as port:
+            remote, = connect("test", port)
+            with remote.open() as owner, remote.open() as other:
+                owner.set_rest(True)
+                owner.set_rest(True)
+                for device in (robot.camera, microphone, robot.speaker):
+                    device.open.return_value.__exit__.assert_called_once()
+                self.assertEqual(other.latest("lamp.state")[1]["led"]["brightness"], 0)
+                for attempt in (lambda: other.latest("camera.rgb"), lambda: other.read_since("audio.input", None),
+                                lambda: other.start("capture_frame", {}), lambda: other.start("neutral", {}),
+                                lambda: other.set_rest(False), lambda: owner.start("nod", {})):
+                    with self.assertRaisesRegex(RuntimeError, "sleeping"):
+                        attempt()
+                owner.start("droop", {})
+                owner.start("neutral", {})
+                owner.set_rest(False)
+                self.assertEqual(robot.state()["led"], initial)
+                other.latest("camera.rgb")
+                for device in (robot.camera, microphone, robot.speaker):
+                    self.assertEqual(device.open.call_count, 2)
+
+    def test_disconnect_stays_private_until_wake(self):
+        robot = simulated()
+        with running(RobotAdapter("test", robot=robot)) as port:
+            remote, = connect("test", port)
+            with remote.open() as owner:
+                owner.set_rest(True)
+            with remote.open() as replacement:
+                with self.assertRaisesRegex(RuntimeError, "sleeping"):
+                    replacement.latest("camera.rgb")
+                deadline = monotonic() + 2
+                while not replacement.adopt_rest():
+                    self.assertLess(monotonic(), deadline)
+                    sleep(.01)
+                replacement.set_rest(False)
+                replacement.latest("camera.rgb")
+
+    def test_failed_wake_rolls_back_devices_and_keeps_access_blocked(self):
+        robot = simulated()
+        with running(RobotAdapter("test", robot=robot)) as port:
+            remote, = connect("test", port)
+            with remote.open() as owner:
+                owner.set_rest(True)
+                robot.speaker.open.side_effect = RuntimeError("missing speaker")
+                with self.assertRaisesRegex(RuntimeError, "missing speaker"):
+                    owner.set_rest(False)
+                with self.assertRaisesRegex(RuntimeError, "sleeping"):
+                    owner.latest("camera.rgb")
+                self.assertEqual(robot.camera.open.return_value.__exit__.call_count, 2)
+                robot.speaker.open.side_effect = None
+                owner.set_rest(False)
+
     def test_native_api_combines_devices(self):
         camera = MagicMock()
         with Robot(camera=camera) as robot:

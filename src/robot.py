@@ -1,6 +1,6 @@
 """One robot with a shared command catalog and independently configurable drivers."""
 from contextlib import ExitStack, contextmanager
-from threading import Lock
+from threading import Lock, RLock
 from time import monotonic
 
 from .audio import Microphone, Speaker
@@ -14,6 +14,9 @@ def _audio(device, driver):
     if isinstance(device, dict):
         return driver(**device)
     return driver() if device is True else device or None
+
+
+_UNCLAIMED = object()
 
 
 class Robot:
@@ -35,6 +38,54 @@ class Robot:
         self.capabilities = robot_capabilities(self)
         self._command_lock = Lock()
         self._stack = None
+        self.device_lock = RLock()
+        self.rest_owner = None
+        self._saved_light = None
+        self._peripherals = ExitStack()
+        self.preview = None
+
+    def release_rest(self, owner):
+        """Loss of the controller must never turn sensors back on."""
+        with self.device_lock:
+            if self.rest_owner is owner:
+                self.rest_owner = _UNCLAIMED
+
+    def adopt_rest(self, owner):
+        with self.device_lock:
+            if self.rest_owner is _UNCLAIMED:
+                self.rest_owner = owner
+            return self.rest_owner is owner
+
+    def _open_peripherals(self):
+        with ExitStack() as opened:
+            for name in ("camera", "microphone", "speaker"):
+                if getattr(self, name) is not None:
+                    opened.enter_context(self.open_device(name))
+            self._peripherals = opened.pop_all()
+
+    def set_rest(self, enabled, owner, *, lazy=False):
+        """Serialize peripheral transitions with adapter access and preview reads."""
+        with self.device_lock:
+            if self.rest_owner is not None and self.rest_owner is not owner:
+                raise RuntimeError("Robot is sleeping under another session")
+            if enabled == (self.rest_owner is not None):
+                return
+            if enabled:
+                self.rest_owner = owner
+                if self.preview is not None:
+                    self.preview.clear()
+                if self.body is not None:
+                    self.body.freeze(motion=True, light=True)
+                    self._saved_light = self.body.state()["led"]
+                    self.body.start("set_light", {"brightness": 0})
+                self._peripherals.close()
+            else:
+                if not lazy:
+                    self._open_peripherals()
+                if self._saved_light is not None:
+                    self.body.start("set_light", self._saved_light)
+                    self._saved_light = None
+                self.rest_owner = None
 
     @contextmanager
     def open_device(self, name):
@@ -53,11 +104,16 @@ class Robot:
         if self._stack is not None:
             raise RuntimeError("Robot already open")
         with ExitStack() as stack:
-            for name in ("body", "camera", "microphone", "speaker"):
-                if getattr(self, name) is not None:
-                    stack.enter_context(self.open_device(name))
+            if self.body is not None:
+                stack.enter_context(self.open_device("body"))
+            if self.rest_owner is None:
+                self._open_peripherals()
+            stack.callback(self._close_peripherals)
             self._stack = stack.pop_all()
         return self
+
+    def _close_peripherals(self):
+        self._peripherals.close()
 
     def __exit__(self, *exc):
         stack, self._stack = self._stack, None

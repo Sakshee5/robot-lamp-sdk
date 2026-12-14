@@ -16,6 +16,7 @@ class RobotServer(ThreadingTCPServer):
         self.streams = {}
         self.manifests = []
         self.operations = {}
+        self.rest_session = None
         self.closing = Event()
         super().__init__(("127.0.0.1", port), Handler)
 
@@ -30,6 +31,7 @@ class Handler(StreamRequestHandler):
     receipt_limit = 128
 
     def handle(self):
+        self.owner = object()
         self.running = {}
         self.finished = OrderedDict()
         self.sequence = 0
@@ -53,6 +55,8 @@ class Handler(StreamRequestHandler):
                     handle.cancel()
                 except Exception:
                     logging.exception("Operation cleanup failed on disconnect")
+            if self.server.rest_session is not None:
+                self.server.rest_session.provider.robot.release_rest(self.owner)
 
     @staticmethod
     def poll_handle(handle):
@@ -89,10 +93,24 @@ class Handler(StreamRequestHandler):
             return {"providers": self.server.manifests, "config": self.server.config,
                     "viewer_url": self.server.viewer_url}, ()
         name = request["name"]
+        if action in ("adopt_rest", "set_rest"):
+            session = self.server.rest_session
+            # Older single-provider clients sent no provider name.
+            if name is None and len(self.server.manifests) == 1:
+                name = self.server.manifests[0]["provider"]
+            if session is None or name != session.provider.name:
+                raise ValueError("Rest control is unavailable for this provider")
+            if action == "adopt_rest":
+                return {"asleep": session.adopt_rest(owner=self.owner)}, ()
+            session.set_rest(request["enabled"], owner=self.owner)
+            return {}, ()
         if action == "read_since":
             cursor, blocks = self.server.streams[name].read_since(name, request["cursor"])
             return {"cursor": cursor}, blocks
         if action in ("append", "flush"):
+            rest = self.server.rest_session
+            if rest is not None and rest.provider.robot.rest_owner is not None:
+                raise RuntimeError("Robot is sleeping")
             handle = self.running.get(request["handle"])
             if handle is None or not callable(getattr(handle, action, None)):
                 raise ValueError("Unknown or inactive audio stream")
@@ -115,7 +133,7 @@ class Handler(StreamRequestHandler):
                     or len(set(keys)) != len(keys) or arguments.keys() & set(keys)):
                 raise ValueError("Invalid operation arguments")
             arguments.update(zip(keys, arrays))
-            handle = self.server.operations[name].start(name, arguments)
+            handle = self.server.operations[name].start(name, arguments, owner=self.owner)
             self.sequence += 1
             key = self.sequence
             self.running[key] = handle

@@ -13,19 +13,35 @@ from ..robot import Robot
 from .transport.server import RobotServer
 
 
+def _inventory(robot, providers):
+    """Validate the complete routing table before opening any devices."""
+    entries = []
+    names = set()
+    routes = {}
+    for provider in providers:
+        description = provider.describe()
+        name = description["provider"]
+        if description["robot_id"] != robot:
+            raise ValueError("Robot namespace mismatch")
+        if name in names:
+            raise ValueError(f"Duplicate robot provider {name}")
+        names.add(name)
+        for kind in ("operations", "streams"):
+            for key in description[kind]:
+                if key in routes:
+                    raise ValueError(f"Duplicate route {key} on providers {routes[key]} and {name}")
+                routes[key] = name
+        entries.append((provider, description))
+    return entries
+
+
 @contextmanager
 def server(robot, providers, port, *, config=None):
+    entries = _inventory(robot, providers)
     with ExitStack() as stack, RobotServer(robot, port) as host:
         host.config = config
-        names = set()
         robots = set()
-        for provider in providers:
-            description = provider.describe()
-            if description["robot_id"] != robot:
-                raise ValueError("Robot namespace mismatch")
-            if description["provider"] in names:
-                raise ValueError("Duplicate robot provider")
-            names.add(description["provider"])
+        for provider, description in entries:
             # Profile providers share a single SDK robot. In-process callers can
             # also compose standalone providers that have their own devices.
             if provider.robot not in robots:
@@ -33,6 +49,8 @@ def server(robot, providers, port, *, config=None):
                 robots.add(provider.robot)
             session = stack.enter_context(provider.bind())
             host.manifests.append(description)
+            if description.get("rest_control"):
+                host.rest_session = session
             for name in description["streams"]:
                 host.streams[name] = session
             for name in description["operations"]:
@@ -68,6 +86,8 @@ def main():
         if command == "serve":
             sub.description = "Start the robot service and print the simulator URL without opening a browser."
             sub.add_argument("--port", type=int, default=8764, help="Robot service port (default: %(default)s)")
+            sub.add_argument("--start-asleep", action="store_true",
+                             help="Keep peripherals closed until the controller wakes the lamp")
     args = parser.parse_args()
     try:
         if args.command == "resources":
@@ -82,6 +102,12 @@ def main():
             print(json.dumps([p.describe() for p in providers], indent=2))
             return
         sdk = providers[0].robot
+        if args.start_asleep:
+            if not providers[0].describe()["rest_control"]:
+                raise ValueError("--start-asleep requires droop and neutral")
+            owner = object()
+            sdk.set_rest(True, owner)
+            sdk.release_rest(owner)
         with server(robot, providers, args.port, config=args.profile.stem) as host:
             with viewer(sdk, streams=host.streams) as url:
                 publish_viewer(host, url)

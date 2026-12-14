@@ -12,10 +12,10 @@
 
 1. The controller tracks the bottle and calls `aim_light_at`. The adapter declares a read of `camera.rgb` and a write to `lamp.motion`.
 2. You request `acknowledge`. Its `nod` command also needs `lamp.motion`. The controller allows shared reads, but only one behavior can write to a resource at a time.
-3. [`follow_object`](https://github.com/Sakshee5/robot-behavior-controllers/blob/main/src/behavior_controllers/behaviors/follow_object.py) lists `acknowledge` in `resources.lends_to`. [`acknowledge`](https://github.com/Sakshee5/robot-behavior-controllers/blob/main/src/behavior_controllers/behaviors/acknowledge.py) lists `follow_object` in `resources.borrows_from`. The controller pauses steering and transfers motion. Detection continues.
+3. The [laptop controller profile](https://github.com/Sakshee5/robot-behavior-controllers/blob/main/profiles/lamp_noodle/laptop.yaml) lets [`follow_object`](https://github.com/Sakshee5/robot-behavior-controllers/blob/main/src/behavior_controllers/behaviors/follow_object/behavior.py) lend motion to [`acknowledge`](https://github.com/Sakshee5/robot-behavior-controllers/blob/main/src/behavior_controllers/behaviors/acknowledge/behavior.py). The controller pauses steering and transfers motion. Detection continues.
 4. After three nods, the controller returns motion to the follower if it’s still active. Steering resumes with a fresh detection. If the target was lost for too long, following has already ended.
 
-A conflicting request defaults to `resource_busy`. The [controller](https://github.com/Sakshee5/robot-behavior-controllers/blob/main/src/behavior_controllers/runtime/resource_manager.py) can transfer several outputs in one loan request, delegate claims to children, wait for conflicts or interrupt an eligible lower-priority run. The SDK implements cancellation.
+A conflicting request defaults to `resource_busy`. The [controller](https://github.com/Sakshee5/robot-behavior-controllers/blob/main/src/behavior_controllers/runtime/resource_manager.py) can transfer several outputs in one loan request, delegate claims to children or wait for resources. The `interrupts` rules in the profile specify which requesters can interrupt which owners and whether automatic requests qualify. The SDK implements cancellation.
 
 **These rules cover requests routed through the controller.** A direct SDK or service call can still [replace an output](understanding_capabilities.md#what-happens-when-commands-overlap) that a behavior is using.
 
