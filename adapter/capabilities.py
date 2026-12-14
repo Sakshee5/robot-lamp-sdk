@@ -35,10 +35,12 @@ ROBOT_OPERATIONS = {
     "excited": Operation(MOTION),
     "curious": Operation(MOTION),
     "shy": Operation(GESTURE),
-    "idle_shift": Operation(MOTION),
+    "idle_shift": Operation(MOTION, "idle-shift.v1"),
     "blink": Operation(LIGHT),
     "pulse": Operation(LIGHT),
     "capture_frame": Operation(("camera.rgb",), output="timestamped-png.v1"),
+    "greet_image": Operation(("camera.rgb", *GESTURE), "image-point.v1", native="greet_person"),
+    "audio.stream": Operation(("audio.output",), output="audio-stream.v1", native="stream_audio"),
     "audio.output": Operation(("audio.output",), "mono-f32.v1", "empty.v1", native="play_audio"),
 }
 
@@ -55,7 +57,7 @@ def operations_for(robot, names, resources):
             raise ValueError(f"Duplicate robot capability {name}")
         spec = ROBOT_OPERATIONS.get(name)
         command = robot.capabilities.get(spec.native or name) if spec else None
-        if command is None or (name == "aim_light_at" and robot.body.calibration is None):
+        if command is None or (name in ("aim_light_at", "greet_image") and robot.body.calibration is None):
             if publish_all:
                 continue
             raise ValueError(f"Unavailable robot capability {name}")
@@ -71,9 +73,9 @@ def operations_for(robot, names, resources):
             "claims": {key: RESOURCES[key].access for key in required},
             "description": command.description,
         }
-        if name == "audio.output":
+        if name in ("audio.output", "audio.stream"):
             info["sample_rate"] = robot.speaker.sample_rate
         else:
-            info["parameters"] = IMAGE_POINT if name == "aim_light_at" else command.parameters
+            info["parameters"] = IMAGE_POINT if name in ("aim_light_at", "greet_image") else command.parameters
         operations[name] = info
     return operations

@@ -5,7 +5,7 @@ import time
 
 from ..capabilities.registry import build_registry
 from ..sim.robot.lamp_model import NEUTRAL_POSE_DEG, load_joints
-from ..utils.validation import number, validate
+from ..utils.validation import validate
 from .aiming import Calibration
 from .playback import Playback, PlaybackContext, Track
 from .timeline import Timeline
@@ -76,12 +76,7 @@ class Lamp:
             self._freeze(now, motion, light)
 
     def play_idle_window(self, seconds, *, start_at):
-        validate(seconds, number(1, 30), "idle movement duration")
-        idle = self.capabilities["idle_shift"]
-        with self.lock:
-            self._expire(start_at)
-            body = PlaybackContext(self, idle, start_at)
-            return idle.play_window(body, seconds).receipt["duration_s"]
+        return self.start("idle_shift", {"duration_s": seconds}, start_at=start_at).receipt["duration_s"]
 
     def execute(self, action, arguments, *, start_at=None):
         return self.start(action, arguments, start_at=start_at).receipt

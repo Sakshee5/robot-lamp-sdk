@@ -55,6 +55,15 @@ class RemoteOperation:
             reply, _ = self.connection.request(action, handle=self.key)
             self.state = reply["state"]
 
+    def append(self, samples):
+        data = np.asarray(samples, dtype="<f4")
+        if data.ndim != 1 or not data.size:
+            raise ValueError("Expected mono samples")
+        self.connection.request("append", arrays=(data,), handle=self.key)
+
+    def flush(self):
+        self.connection.request("flush", handle=self.key)
+
     def poll(self):
         self._update("poll")
         self._check_error()
@@ -70,6 +79,12 @@ class RemoteSession:
     def __init__(self, connection, manifest):
         self.connection = connection
         self.manifest = manifest
+
+    def read_since(self, stream, cursor):
+        if not self.manifest["streams"].get(stream, {}).get("ordered"):
+            raise ValueError("Unknown or unordered stream")
+        reply, blocks = self.connection.request("read_since", stream, cursor=cursor)
+        return reply["cursor"], tuple(blocks)
 
     def latest(self, stream):
         if stream not in self.manifest["streams"]:

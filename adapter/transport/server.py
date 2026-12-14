@@ -89,6 +89,20 @@ class Handler(StreamRequestHandler):
             return {"providers": self.server.manifests, "config": self.server.config,
                     "viewer_url": self.server.viewer_url}, ()
         name = request["name"]
+        if action == "read_since":
+            cursor, blocks = self.server.streams[name].read_since(name, request["cursor"])
+            return {"cursor": cursor}, blocks
+        if action in ("append", "flush"):
+            handle = self.running.get(request["handle"])
+            if handle is None or not callable(getattr(handle, action, None)):
+                raise ValueError("Unknown or inactive audio stream")
+            if action == "append" and len(arrays) == 1 and arrays[0].dtype.str == "<f4":
+                handle.append(arrays[0])
+            elif action == "flush" and not arrays:
+                handle.flush()
+            else:
+                raise ValueError("Invalid audio stream command")
+            return {}, ()
         if action == "latest":
             stamp, payload = self.server.streams[name].latest(name)
             if isinstance(payload, dict):

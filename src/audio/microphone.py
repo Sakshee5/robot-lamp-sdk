@@ -1,5 +1,6 @@
+from collections import deque
 from contextlib import contextmanager
-from threading import Event
+from threading import Event, Lock
 from time import monotonic
 
 from .driver import _driver
@@ -11,6 +12,9 @@ class Microphone:
         self.sample_rate = sample_rate
         self._sample = None
         self._open = False
+        self._lock = Lock()
+        self._blocks = deque(maxlen=25)
+        self._sequence = 0
 
     @contextmanager
     def open(self):
@@ -22,7 +26,12 @@ class Microphone:
             try:
                 if status:
                     raise RuntimeError(str(status))
-                self._sample = monotonic(), data[:, 0].copy()
+                stamp, block = monotonic(), data[:, 0].copy()
+                block.setflags(write=False)
+                with self._lock:
+                    self._sequence += 1
+                    self._blocks.append((self._sequence, block))
+                    self._sample = stamp, block
             except Exception as exc:
                 self._sample = exc
             first.set()
@@ -38,7 +47,21 @@ class Microphone:
                 yield self
         finally:
             self._open = False
-            self._sample = None
+            with self._lock:
+                self._sample = None
+                self._blocks.clear()
+
+    def read_since(self, cursor):
+        """Return an independent cursor and all retained blocks after it. None starts at the live edge."""
+        if cursor is not None and (type(cursor) is not int or cursor < 0):
+            raise ValueError("Invalid audio cursor")
+        with self._lock:
+            self.latest_block()
+            if cursor is None:
+                return self._sequence, ()
+            if cursor > self._sequence or cursor < self._blocks[0][0] - 1:
+                raise RuntimeError("Microphone buffer overrun")
+            return self._sequence, tuple(block for seq, block in self._blocks if seq > cursor)
 
     def latest_block(self):
         sample = self._sample

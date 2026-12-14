@@ -70,12 +70,57 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(provider.name, "robot")
             robot = provider.robot
             self.assertIsInstance(robot, Robot)
-            self.assertEqual(set(provider.operations), (set(robot.capabilities) - {"play_audio"}) | {"audio.output"})
+            self.assertEqual(set(provider.operations), (set(robot.capabilities) - {"play_audio", "stream_audio"})
+                             | {"audio.output", "audio.stream", "greet_image"})
             self.assertIsInstance(robot.camera, Camera)
             self.assertIsNone(robot.camera.device)
             self.assertIsInstance(robot.microphone, Microphone)
             self.assertIsInstance(robot.speaker, Speaker)
             opened.assert_not_called()
+
+    def test_ordered_microphone_and_streaming_speaker_over_loopback(self):
+        mic = AudioAdapter("lamp_noodle", "audio.input", Microphone())
+        out = AudioAdapter("lamp_noodle", "audio.output", Speaker())
+        driver = MagicMock()
+
+        def push(value):
+            block = np.full((960, 1), value, np.float32)
+            driver.InputStream.call_args.kwargs["callback"](block, len(block), None, None)
+
+        driver.InputStream.return_value.__enter__.side_effect = lambda: push(0)
+        with patch("robot_lamp_sdk.audio.microphone._driver", return_value=driver), \
+                patch("robot_lamp_sdk.audio.speaker._driver", return_value=driver), serving(mic, out) as port:
+            source, sink = connect("lamp_noodle", port)
+            with source.open() as reader, sink.open() as writer:
+                cursor, blocks = reader.read_since("audio.input", None)
+                self.assertFalse(blocks)
+                push(.1)
+                push(.2)
+                end, blocks = reader.read_since("audio.input", cursor)
+                self.assertEqual(end, cursor + 2)
+                np.testing.assert_allclose([b[0] for b in blocks], [.1, .2])
+                self.assertEqual(reader.read_since("audio.input", end), (end, ()))
+                for i in range(26):
+                    push(0)
+                with self.assertRaisesRegex(RuntimeError, "overrun"):
+                    reader.read_since("audio.input", end)
+
+                handle = writer.start("audio.stream", {})
+                render = driver.OutputStream.call_args.kwargs["callback"]
+                handle.append([.1, .2])
+                handle.append([.3, .4])
+                data = np.empty((3, 1), np.float32)
+                render(data, 3, None, None)
+                np.testing.assert_allclose(data[:, 0], [.1, .2, .3])
+                handle.flush()
+                handle.append([.5])
+                render(data, 3, None, None)
+                np.testing.assert_allclose(data[:, 0], [.5, 0, 0])
+                with self.assertRaisesRegex(RuntimeError, "buffer full"):
+                    handle.append(np.zeros(48000 * 5, np.float32))
+                self.assertEqual(handle.poll()["status"], "running")
+                handle.cancel()
+                driver.OutputStream.return_value.abort.assert_called_once()
 
     def test_one_robot_context_for_entire_profile(self):
         name, providers = load_profile("lamp_noodle/laptop")

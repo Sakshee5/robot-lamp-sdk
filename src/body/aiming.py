@@ -37,6 +37,17 @@ class Calibration:
         return point
 
 
+def camera_point(robot, arguments, name):
+    """Validate a normalized point against the active camera before motion starts."""
+    if robot.camera is None or robot.body.calibration is None:
+        raise ValueError(f"{name} requires a camera and calibration for image targets")
+    _, frame = robot.camera.latest_frame()
+    height, width = frame.shape[:2]
+    if height <= 0 or width <= 0 or arguments["aspect"] <= 0 or abs(arguments["aspect"] * height - width) > 1:
+        raise ValueError(f"{name}: target aspect does not match the active camera frame")
+    return dict(arguments, aspect=width / height)
+
+
 def aiming_pose(target, joints):
     """Choose a coordinated arm posture, then aim the emitter through the world point."""
     x, y = target["x"], target["y"]

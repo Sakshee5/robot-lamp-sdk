@@ -56,6 +56,7 @@ class TestAdapter(unittest.TestCase):
         examples = {
             "audio.output": {"samples": [.25]},
             "move_joints": {"joints": {"base.yaw": 10}},
+            "greet_image": {"x": .4, "y": .6, "aspect": 1.5},
             "aim_light_at": {"x": .4, "y": .6, "aspect": 1.5},
             "set_light": {"brightness": .2},
             "greet_person": {"target": {"x": -.72, "y": .18, "z": .77}},
@@ -74,7 +75,7 @@ class TestAdapter(unittest.TestCase):
                         expected["lamp.led"] = "write"
                     if robot.camera.latest_frame.called:
                         expected["camera.rgb"] = "read"
-                    if robot.speaker.play.called or robot.speaker.stop.called:
+                    if robot.speaker.play.called or robot.speaker.stop.called or robot.speaker.stream.called:
                         expected["audio.output"] = "write"
                     self.assertEqual(operation["claims"], expected)
 
