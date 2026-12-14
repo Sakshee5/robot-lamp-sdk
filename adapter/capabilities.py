@@ -11,6 +11,7 @@ class Operation:
     input: str = "empty.v1"
     output: str = "playback.v1"
     native: str | None = None
+    description: str | None = None
 
 
 MOTION = ("lamp.motion",)
@@ -20,7 +21,10 @@ ALL_OUTPUTS = GESTURE + ("audio.output",)
 
 ROBOT_OPERATIONS = {
     "move_joints": Operation(MOTION, "joint-targets.v1"),
-    "aim_light_at": Operation(("camera.rgb", "lamp.motion"), "image-point.v1"),
+    "aim_light_at": Operation(
+        ("camera.rgb", "lamp.motion"), "image-point.v1",
+        description="Aim at a normalized image point using the live camera aspect ratio.",
+    ),
     "set_light": Operation(LIGHT, "light.v1"),
     "stop": Operation(ALL_OUTPUTS),
     "greet_person": Operation(GESTURE, "greeting-target.v1"),
@@ -39,7 +43,10 @@ ROBOT_OPERATIONS = {
     "blink": Operation(LIGHT),
     "pulse": Operation(LIGHT),
     "capture_frame": Operation(("camera.rgb",), output="timestamped-png.v1"),
-    "greet_image": Operation(("camera.rgb", *GESTURE), "image-point.v1", native="greet_person"),
+    "greet_image": Operation(
+        ("camera.rgb", *GESTURE), "image-point.v1", native="greet_person",
+        description="Turn toward a normalized image point, blink, then return to rest.",
+    ),
     "audio.stream": Operation(("audio.output",), output="audio-stream.v1", native="stream_audio"),
     "audio.output": Operation(("audio.output",), "mono-f32.v1", "empty.v1", native="play_audio"),
 }
@@ -71,11 +78,11 @@ def operations_for(robot, names, resources):
         info = {
             "input": spec.input, "output": spec.output,
             "claims": {key: RESOURCES[key].access for key in required},
-            "description": command.description,
+            "description": spec.description or command.description,
         }
         if name in ("audio.output", "audio.stream"):
             info["sample_rate"] = robot.speaker.sample_rate
-        else:
-            info["parameters"] = IMAGE_POINT if name in ("aim_light_at", "greet_image") else command.parameters
+        if name != "audio.stream":
+            info["parameters"] = IMAGE_POINT if spec.input == "image-point.v1" else command.parameters
         operations[name] = info
     return operations

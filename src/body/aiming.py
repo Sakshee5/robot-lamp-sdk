@@ -8,7 +8,7 @@ from ..sim.robot.lamp_model import ARM
 
 
 BASE_POINT = fields({axis: {"type": "number"} for axis in ("x", "y", "z")}, required=("x", "y", "z"))
-IMAGE_POINT = fields({"x": number(0, 1), "y": number(0, 1), "aspect": {"type": "number"}},
+IMAGE_POINT = fields({"x": number(0, 1), "y": number(0, 1), "aspect": {"type": "number", "exclusiveMinimum": 0}},
                      required=("x", "y", "aspect"))
 
 

@@ -3,10 +3,13 @@
 import math
 import re
 
+import numpy as np
+
 
 _KEYWORDS = {
+    "array": {"items", "minItems"},
     "object": {"properties", "required", "minProperties", "additionalProperties"},
-    "number": {"minimum", "maximum"},
+    "number": {"minimum", "maximum", "exclusiveMinimum"},
     "integer": {"minimum", "maximum"},
     "string": {"enum", "pattern"},
     "boolean": set(),
@@ -44,7 +47,12 @@ def check_schema(schema, path="arguments"):
             raise ValueError(f"{path}: anyOf needs at least one schema")
         for index, variant in enumerate(variants):
             check_schema(variant, f"{path}.anyOf[{index}]")
-    if kind == "object":
+    if kind == "array":
+        minimum = schema.get("minItems", 0)
+        if type(minimum) is not int or minimum < 0:
+            raise ValueError(f"{path}: minItems must be a nonnegative integer")
+        check_schema(schema.get("items"), f"{path}[]")
+    elif kind == "object":
         properties = schema.get("properties", {})
         required = schema.get("required", [])
         minimum = schema.get("minProperties", 0)
@@ -59,7 +67,7 @@ def check_schema(schema, path="arguments"):
         for key, child in properties.items():
             check_schema(child, f"{path}.{key}")
     elif kind in ("number", "integer"):
-        for key in ("minimum", "maximum"):
+        for key in ("minimum", "maximum", "exclusiveMinimum"):
             if key in schema and not _finite_number(schema[key]):
                 raise ValueError(f"{path}: {key} must be a finite number")
     elif kind == "string":
@@ -83,7 +91,16 @@ def check_schema(schema, path="arguments"):
 
 def validate(value, schema, path="arguments"):
     kind = schema.get("type")
-    if kind == "object":
+    if kind == "array":
+        if isinstance(value, np.ndarray):
+            value = value.tolist()
+        if not isinstance(value, (list, tuple)):
+            raise ValueError(f"{path} must be an array")
+        if len(value) < schema.get("minItems", 0):
+            raise ValueError(f"{path} needs at least {schema['minItems']} item(s)")
+        for index, item in enumerate(value):
+            validate(item, schema["items"], f"{path}[{index}]")
+    elif kind == "object":
         if not isinstance(value, dict):
             raise ValueError(f"{path} must be an object")
         properties = schema.get("properties", {})
@@ -102,6 +119,8 @@ def validate(value, schema, path="arguments"):
             raise ValueError(f"{path} must be an integer")
         if not _finite_number(value):
             raise ValueError(f"{path} must be a finite number")
+        if "exclusiveMinimum" in schema and value <= schema["exclusiveMinimum"]:
+            raise ValueError(f"{path} must be greater than {schema['exclusiveMinimum']}")
         if "minimum" in schema and value < schema["minimum"]:
             raise ValueError(f"{path} must be at least {schema['minimum']}")
         if "maximum" in schema and value > schema["maximum"]:

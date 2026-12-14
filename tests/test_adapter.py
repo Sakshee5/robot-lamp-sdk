@@ -8,6 +8,7 @@ import numpy as np
 from robot_lamp_sdk import Calibration, Robot
 from robot_lamp_sdk.adapter import RESOURCES, LampAdapter, RobotAdapter
 from robot_lamp_sdk.adapter.capabilities import ROBOT_OPERATIONS
+from robot_lamp_sdk.utils.validation import check_schema, validate
 
 
 def devices(**options):
@@ -19,6 +20,43 @@ def devices(**options):
 
 
 class TestAdapter(unittest.TestCase):
+    def test_audio_parameters_describe_required_mono_samples(self):
+        robot = devices()
+        schema = robot.capabilities["play_audio"].parameters
+        check_schema(schema)
+        adapter = RobotAdapter("test", robot=robot)
+        self.assertEqual(adapter.operations["audio.output"]["parameters"], schema)
+        for samples in ([-1, 0, 1], np.array([.25, -.5], dtype=np.float32)):
+            args = {"samples": samples}
+            validate(args, schema)
+            robot.start("play_audio", args)
+            robot.speaker.play.assert_called_with(samples)
+        for invalid in ({}, {"samples": []}, {"samples": 0.5}, {"samples": [[0.0]]},
+                        {"samples": [1.01]}, {"samples": [float("nan")]}, {"samples": [0], "extra": 1}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                validate(invalid, schema)
+
+    def test_image_operation_descriptions_match_adapter_inputs(self):
+        robot = devices()
+        operations = RobotAdapter("test", robot=robot).operations
+        for name in ("greet_image", "aim_light_at"):
+            with self.subTest(name=name):
+                self.assertIn("normalized image point", operations[name]["description"])
+                self.assertEqual(set(operations[name]["parameters"]["required"]), {"x", "y", "aspect"})
+        self.assertIn("lamp-base", operations["greet_person"]["description"])
+        self.assertIn("pan and tilt", robot.capabilities["aim_light_at"].description)
+
+    def test_image_point_schema_requires_positive_aspect(self):
+        operations = RobotAdapter("test", robot=devices()).operations
+        for name in ("aim_light_at", "greet_image"):
+            schema = operations[name]["parameters"]
+            check_schema(schema)
+            self.assertEqual(schema["properties"]["aspect"]["exclusiveMinimum"], 0)
+            validate({"x": .5, "y": .5, "aspect": .75}, schema)
+            for aspect in (0, -1):
+                with self.subTest(name=name, aspect=aspect), self.assertRaisesRegex(ValueError, "aspect"):
+                    validate({"x": .5, "y": .5, "aspect": aspect}, schema)
+
     def test_only_streams_declare_readers_and_schemas(self):
         robot = Robot(camera="realsense", camera_options={"rgbd": True, "pointcloud": True},
                       microphone=True, speaker=True)
