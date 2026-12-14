@@ -106,6 +106,36 @@ class RobotTests(unittest.TestCase):
                     session.start("aim_light_at", dict(x=.5, y=.5, aspect=4/3))
                 self.assertEqual(nod.poll()["status"], "running")
 
+    def test_rest_requires_both_operations_locally_and_remotely(self):
+        for names in ([], ["droop"], ["neutral"]):
+            provider = RobotAdapter("test", capabilities=names)
+            with self.subTest(names=names):
+                self.assertFalse(provider.describe()["rest_control"])
+                with provider.open() as local:
+                    for attempt in (local.adopt_rest, lambda: local.set_rest(True), lambda: local.set_rest(False)):
+                        with self.assertRaisesRegex(ValueError, "Rest control is unavailable"):
+                            attempt()
+                with running(provider) as port:
+                    remote, = connect("test", port)
+                    with remote.open() as session:
+                        for attempt in (session.adopt_rest, lambda: session.set_rest(True), lambda: session.set_rest(False)):
+                            with self.assertRaisesRegex(RuntimeError, "Rest control is unavailable"):
+                                attempt()
+                self.assertIsNone(provider.robot.rest_owner)
+
+    def test_rest_is_scoped_to_the_advertising_provider(self):
+        lamp = RobotAdapter("test", name="lamp", capabilities=["droop", "neutral"], resources=["lamp.motion"])
+        other = RobotAdapter("test", name="other", capabilities=["blink"], resources=["lamp.led"])
+        with running(other, lamp) as port:
+            first, second = connect("test", port)
+            with first.open() as unsupported, second.open() as supported:
+                with self.assertRaisesRegex(RuntimeError, "Rest control is unavailable"):
+                    unsupported.set_rest(True)
+                supported.set_rest(True)
+                self.assertTrue(supported.adopt_rest())
+                self.assertIsNone(other.robot.rest_owner)
+                supported.set_rest(False)
+
     def test_rest_closes_drivers_and_excludes_other_clients(self):
         microphone = MagicMock(sample_rate=48000)
         robot = simulated(microphone=microphone)

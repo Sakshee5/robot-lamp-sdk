@@ -4,7 +4,7 @@ from time import monotonic
 from ...body.aiming import Calibration
 from ...robot import Robot
 from ..resources import BODY_RESOURCES
-from . import RobotAdapter
+from .robot import RobotAdapter
 
 
 class LampAdapter(RobotAdapter):

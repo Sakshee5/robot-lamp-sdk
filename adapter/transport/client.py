@@ -87,11 +87,11 @@ class RemoteSession:
         self.manifest = manifest
 
     def adopt_rest(self):
-        reply, _ = self.connection.request("adopt_rest")
+        reply, _ = self.connection.request("adopt_rest", self.manifest["provider"])
         return reply["asleep"]
 
     def set_rest(self, enabled):
-        self.connection.request("set_rest", enabled=enabled)
+        self.connection.request("set_rest", self.manifest["provider"], enabled=enabled)
 
     def read_since(self, stream, cursor):
         if not self.manifest["streams"].get(stream, {}).get("ordered"):

@@ -13,19 +13,35 @@ from ..robot import Robot
 from .transport.server import RobotServer
 
 
+def _inventory(robot, providers):
+    """Validate the complete routing table before opening any devices."""
+    entries = []
+    names = set()
+    routes = {}
+    for provider in providers:
+        description = provider.describe()
+        name = description["provider"]
+        if description["robot_id"] != robot:
+            raise ValueError("Robot namespace mismatch")
+        if name in names:
+            raise ValueError(f"Duplicate robot provider {name}")
+        names.add(name)
+        for kind in ("operations", "streams"):
+            for key in description[kind]:
+                if key in routes:
+                    raise ValueError(f"Duplicate route {key} on providers {routes[key]} and {name}")
+                routes[key] = name
+        entries.append((provider, description))
+    return entries
+
+
 @contextmanager
 def server(robot, providers, port, *, config=None):
+    entries = _inventory(robot, providers)
     with ExitStack() as stack, RobotServer(robot, port) as host:
         host.config = config
-        names = set()
         robots = set()
-        for provider in providers:
-            description = provider.describe()
-            if description["robot_id"] != robot:
-                raise ValueError("Robot namespace mismatch")
-            if description["provider"] in names:
-                raise ValueError("Duplicate robot provider")
-            names.add(description["provider"])
+        for provider, description in entries:
             # Profile providers share a single SDK robot. In-process callers can
             # also compose standalone providers that have their own devices.
             if provider.robot not in robots:
@@ -33,6 +49,8 @@ def server(robot, providers, port, *, config=None):
                 robots.add(provider.robot)
             session = stack.enter_context(provider.bind())
             host.manifests.append(description)
+            if description.get("rest_control"):
+                host.rest_session = session
             for name in description["streams"]:
                 host.streams[name] = session
             for name in description["operations"]:

@@ -10,7 +10,7 @@ import numpy as np
 from robot_lamp_sdk import Robot
 from robot_lamp_sdk.camera import Camera, RealSense
 from robot_lamp_sdk.audio import Microphone, Speaker
-from robot_lamp_sdk.adapter import RESOURCES, AudioAdapter, CameraAdapter, connect, load_profile
+from robot_lamp_sdk.adapter import RESOURCES, AudioAdapter, CameraAdapter, RobotAdapter, connect, load_profile
 from robot_lamp_sdk.adapter.service import server
 from robot_lamp_sdk.adapter.transport.server import Handler
 
@@ -121,6 +121,16 @@ class ServiceTests(unittest.TestCase):
                 self.assertEqual(handle.poll()["status"], "running")
                 handle.cancel()
                 driver.OutputStream.return_value.abort.assert_called_once()
+
+    def test_duplicate_routes_fail_before_opening_devices(self):
+        for resource, commands, route in (("lamp.motion", ["nod"], "nod"), ("lamp.state", [], "lamp.state")):
+            providers = [RobotAdapter("test", name=name, resources=[resource], capabilities=commands)
+                         for name in ("first", "second")]
+            with self.subTest(route=route), patch.object(Robot, "__enter__") as opened:
+                with self.assertRaisesRegex(ValueError, f"Duplicate route {route} on providers first and second"):
+                    with server("test", providers, 0):
+                        self.fail("Ambiguous routes were accepted")
+                opened.assert_not_called()
 
     def test_one_robot_context_for_entire_profile(self):
         name, providers = load_profile("lamp_noodle/laptop")

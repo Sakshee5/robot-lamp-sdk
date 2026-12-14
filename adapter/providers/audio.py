@@ -1,7 +1,7 @@
 """Compatibility constructor for a single microphone or speaker."""
 from ...robot import Robot
 from ..resources import RESOURCES
-from . import RobotAdapter
+from .robot import RobotAdapter
 
 
 class AudioAdapter(RobotAdapter):
