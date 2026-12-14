@@ -11,6 +11,10 @@ class CameraPreview:
         self.lock = Lock()
         self.stamp = self.jpeg = None
 
+    def clear(self):
+        with self.lock:
+            self.stamp = self.jpeg = None
+
     def frame(self):
         with self.lock:
             stamp, image = self.read()

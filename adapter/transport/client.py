@@ -9,7 +9,8 @@ from .wire import MAX_REPLY, receive, send
 
 
 class Connection:
-    def __init__(self, robot, file, config):
+    def __init__(self, robot, file, config, sock=None):
+        self.sock = sock
         self.config = config
         self.robot = robot
         self.file = file
@@ -18,11 +19,16 @@ class Connection:
     def request(self, action, name=None, arrays=(), **fields):
         with self.lock:
             try:
+                if action == "set_rest" and self.sock:
+                    self.sock.settimeout(20)
                 send(self.file, {"robot_id": self.robot, "config": self.config, "action": action, "name": name, **fields}, arrays)
                 reply, buffers = receive(self.file, limit=MAX_REPLY)
             except (OSError, EOFError) as exc:
                 self.file.close()
                 raise RuntimeError(f"{self.robot}: robot connection lost") from exc
+            finally:
+                if action == "set_rest" and self.sock:
+                    self.sock.settimeout(3)
         if "error" in reply:
             raise RuntimeError(f"{self.robot}: {reply['error']}")
         return reply, buffers
@@ -36,7 +42,7 @@ class Connection:
 def _connection(robot, port, config):
     with socket.create_connection(("127.0.0.1", port), timeout=3) as sock:
         with sock.makefile("rwb") as file:
-            yield Connection(robot, file, config)
+            yield Connection(robot, file, config, sock)
 
 
 class RemoteOperation:
@@ -79,6 +85,13 @@ class RemoteSession:
     def __init__(self, connection, manifest):
         self.connection = connection
         self.manifest = manifest
+
+    def adopt_rest(self):
+        reply, _ = self.connection.request("adopt_rest")
+        return reply["asleep"]
+
+    def set_rest(self, enabled):
+        self.connection.request("set_rest", enabled=enabled)
 
     def read_since(self, stream, cursor):
         if not self.manifest["streams"].get(stream, {}).get("ordered"):

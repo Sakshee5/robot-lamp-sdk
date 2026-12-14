@@ -30,6 +30,7 @@ class Handler(StreamRequestHandler):
     receipt_limit = 128
 
     def handle(self):
+        self.owner = object()
         self.running = {}
         self.finished = OrderedDict()
         self.sequence = 0
@@ -53,6 +54,8 @@ class Handler(StreamRequestHandler):
                     handle.cancel()
                 except Exception:
                     logging.exception("Operation cleanup failed on disconnect")
+            if "droop" in self.server.operations:
+                self.server.operations["droop"].provider.robot.release_rest(self.owner)
 
     @staticmethod
     def poll_handle(handle):
@@ -89,10 +92,19 @@ class Handler(StreamRequestHandler):
             return {"providers": self.server.manifests, "config": self.server.config,
                     "viewer_url": self.server.viewer_url}, ()
         name = request["name"]
+        if action == "adopt_rest":
+            robot = self.server.operations["droop"].provider.robot
+            return {"asleep": robot.adopt_rest(self.owner)}, ()
+        if action == "set_rest":
+            session = self.server.operations["droop"]
+            session.set_rest(request["enabled"], owner=self.owner)
+            return {}, ()
         if action == "read_since":
             cursor, blocks = self.server.streams[name].read_since(name, request["cursor"])
             return {"cursor": cursor}, blocks
         if action in ("append", "flush"):
+            if "droop" in self.server.operations and self.server.operations["droop"].provider.robot.rest_owner is not None:
+                raise RuntimeError("Robot is sleeping")
             handle = self.running.get(request["handle"])
             if handle is None or not callable(getattr(handle, action, None)):
                 raise ValueError("Unknown or inactive audio stream")
@@ -115,7 +127,7 @@ class Handler(StreamRequestHandler):
                     or len(set(keys)) != len(keys) or arguments.keys() & set(keys)):
                 raise ValueError("Invalid operation arguments")
             arguments.update(zip(keys, arrays))
-            handle = self.server.operations[name].start(name, arguments)
+            handle = self.server.operations[name].start(name, arguments, owner=self.owner)
             self.sequence += 1
             key = self.sequence
             self.running[key] = handle

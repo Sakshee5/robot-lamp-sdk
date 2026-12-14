@@ -13,6 +13,13 @@ from .web import viewer_asset, viewer_model
 class ViewerHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
+    def handle(self):
+        # Browsers may abort an idle keep-alive connection on tab close.
+        try:
+            super().handle()
+        except ConnectionError:
+            pass
+
     def log_message(self, *args):
         pass
 
@@ -39,7 +46,12 @@ class ViewerHandler(BaseHTTPRequestHandler):
             if path == "/state" and self.server.state:
                 return self.reply(self.server.state())
             if path == "/camera.jpg" and self.server.preview:
-                return self.reply(self.server.preview.frame(), "image/jpeg")
+                with self.server.robot.device_lock:
+                    if self.server.robot.rest_owner is not None:
+                        self.server.preview.clear()
+                        raise RuntimeError("Camera paused during sleep")
+                    jpeg = self.server.preview.frame()
+                return self.reply(jpeg, "image/jpeg")
             if path == "/model" and self.server.state:
                 return self.reply(self.server.model)
             asset = viewer_asset("/sim/index.html" if path == "/" else path)
@@ -65,10 +77,11 @@ def viewer(robot, *, streams=None):
         elif "camera.rgbd" in streams:
             frame = robot.camera.latest_rgbd
     with ThreadingHTTPServer(("127.0.0.1", 0), ViewerHandler) as server:
+        server.robot = robot
         server.state = state
         if state:
             server.model = viewer_model(robot.body.calibration if frame else None)
-        server.preview = CameraPreview(frame) if frame else None
+        server.preview = robot.preview = CameraPreview(frame) if frame else None
         thread = Thread(target=server.serve_forever, args=(0.1,))
         thread.start()
         try:
@@ -76,6 +89,7 @@ def viewer(robot, *, streams=None):
         finally:
             server.shutdown()
             thread.join()
+            robot.preview = None
 
 
 def print_viewer_url(url):

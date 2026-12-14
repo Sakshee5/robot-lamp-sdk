@@ -32,23 +32,48 @@ class Session:
                     self.stack.enter_context(self.provider.robot.open_device(device))
                     self._opened.add(device)
 
+    def adopt_rest(self):
+        if self.closed:
+            raise ValueError("Inactive session")
+        return self.provider.robot.adopt_rest(self)
+
+    def set_rest(self, enabled, *, owner=None):
+        if self.closed or type(enabled) is not bool:
+            raise ValueError("Inactive session or invalid rest mode")
+        robot = self.provider.robot
+        with robot.device_lock:
+            robot.set_rest(enabled, owner or self, lazy=self.stack is not None)
+            if enabled and self.stack is not None:
+                self.stack.close()
+                self._opened.clear()
+
     def latest(self, stream):
         if self.closed or stream not in self.provider.readers:
             raise ValueError("Inactive or unknown stream")
-        self._require(self.provider.streams[stream]["claims"])
-        return self.provider.readers[stream]()
+        with self.provider.robot.device_lock:
+            if self.provider.robot.rest_owner is not None and stream != "lamp.state":
+                raise RuntimeError("Robot is sleeping")
+            self._require(self.provider.streams[stream]["claims"])
+            return self.provider.readers[stream]()
 
     def read_since(self, stream, cursor):
         if self.closed or stream not in self.provider.streams or not self.provider.streams[stream].get("ordered"):
             raise ValueError("Inactive or unordered stream")
-        self._require(self.provider.streams[stream]["claims"])
-        return self.provider.robot.microphone.read_since(cursor)
+        with self.provider.robot.device_lock:
+            if self.provider.robot.rest_owner is not None:
+                raise RuntimeError("Robot is sleeping")
+            self._require(self.provider.streams[stream]["claims"])
+            return self.provider.robot.microphone.read_since(cursor)
 
-    def start(self, name, arguments):
+    def start(self, name, arguments, *, owner=None):
         if self.closed or name not in self.provider.operations or not isinstance(arguments, dict):
             raise ValueError("Inactive or unknown operation")
-        self._require(self.provider.operations[name]["claims"])
-        return self.provider.start(name, arguments)
+        with self.provider.robot.device_lock:
+            sleeping = self.provider.robot.rest_owner
+            if sleeping is not None and (sleeping is not (owner or self) or name not in ("droop", "neutral")):
+                raise RuntimeError("Robot is sleeping")
+            self._require(self.provider.operations[name]["claims"])
+            return self.provider.start(name, arguments)
 
 
 class RobotAdapter:
@@ -102,6 +127,7 @@ class RobotAdapter:
 
     def describe(self):
         return {"version": 1, "robot_id": self.robot_id, "provider": self.name,
+                "rest_control": {"droop", "neutral"} <= self.operations.keys(),
                 "resources": self.resources, "streams": self.streams, "operations": self.operations}
 
     def start(self, name, arguments):
@@ -127,6 +153,7 @@ class RobotAdapter:
         try:
             yield session
         finally:
+            self.robot.release_rest(session)
             session.closed = True
             self._open = False
 

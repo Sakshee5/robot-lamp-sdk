@@ -68,6 +68,8 @@ def main():
         if command == "serve":
             sub.description = "Start the robot service and print the simulator URL without opening a browser."
             sub.add_argument("--port", type=int, default=8764, help="Robot service port (default: %(default)s)")
+            sub.add_argument("--start-asleep", action="store_true",
+                             help="Keep peripherals closed until the controller wakes the lamp")
     args = parser.parse_args()
     try:
         if args.command == "resources":
@@ -82,6 +84,12 @@ def main():
             print(json.dumps([p.describe() for p in providers], indent=2))
             return
         sdk = providers[0].robot
+        if args.start_asleep:
+            if not providers[0].describe()["rest_control"]:
+                raise ValueError("--start-asleep requires droop and neutral")
+            owner = object()
+            sdk.set_rest(True, owner)
+            sdk.release_rest(owner)
         with server(robot, providers, args.port, config=args.profile.stem) as host:
             with viewer(sdk, streams=host.streams) as url:
                 publish_viewer(host, url)
