@@ -28,9 +28,10 @@ class Playback:
         self._queue = deque() if streaming else None
         self._queue_lock = Lock()
         self._queued = 0
+        self._rendered = 0
+        self._sealed = False
         self._limit = 4 * settings["samplerate"]
-        done = Event()
-        self._done = done
+        self._done = Event()
         self._cancel_lock = Lock()
         self.cancelled = False
         self._error = None
@@ -43,21 +44,23 @@ class Playback:
                 if status and (status.output_underflow or status.output_overflow):
                     raise RuntimeError(str(status))
                 if streaming:
-                    self._render(out, frames)
-                    return
-                chunk = samples[position:position + frames]
-                out[:len(chunk), 0] = chunk
-                position += len(chunk)
+                    complete = self._render(out, frames)
+                else:
+                    chunk = samples[position:position + frames]
+                    out[:len(chunk), 0] = chunk
+                    position += len(chunk)
+                    complete = position == len(samples)
             except Exception as exc:
                 self._error = exc
                 raise sd.CallbackAbort from exc
-            if position == len(samples):
+            if complete:
                 raise sd.CallbackStop
 
         def finished():
-            if not self.cancelled and self._error is None and (streaming or position < len(samples)):
+            incomplete = (not self._sealed or self._queued > 0) if streaming else position < len(samples)
+            if not self.cancelled and self._error is None and incomplete:
                 self._error = RuntimeError("Stream stopped before all samples played")
-            done.set()
+            self._done.set()
 
         self._stream = sd.OutputStream(**settings, callback=render, finished_callback=finished)
         try:
@@ -69,12 +72,19 @@ class Playback:
     def append(self, samples):
         data = _samples(samples)
         with self._queue_lock:
-            if self._queue is None or self.cancelled or self.done:
+            if self._queue is None or self.cancelled or self.done or self._sealed:
                 raise RuntimeError("No active audio stream")
             if self._queued + data.size > self._limit:
                 raise BufferError("Speaker buffer full")
             self._queue.append(data)
             self._queued += data.size
+
+    def finish(self):
+        """Seal input. Only the device's finished callback confirms playback."""
+        with self._queue_lock:
+            if self._queue is None or self.cancelled:
+                raise RuntimeError("No active audio stream")
+            self._sealed = True
 
     def flush(self):
         with self._queue_lock:
@@ -94,6 +104,8 @@ class Playback:
                 self._queued -= count
                 if count < len(chunk):
                     self._queue.appendleft(chunk[count:])
+            self._rendered += offset
+            return self._sealed and not self._queue
 
     @property
     def done(self):
@@ -103,7 +115,12 @@ class Playback:
         status = "completed" if self.done else "running"
         if self._error is not None:
             raise RuntimeError(f"Speaker playback failed: {self._error}") from self._error
-        return {"status": "cancelled" if self.cancelled else status, "result": {}}
+        state = {"status": "cancelled" if self.cancelled else status, "result": {}}
+        if self._queue is not None:
+            with self._queue_lock:
+                state.update(queued_frames=self._queued, rendered_frames=self._rendered,
+                             available_frames=0 if self._sealed or self.cancelled else self._limit - self._queued)
+        return state
 
     def cancel(self):
         with self._cancel_lock:
@@ -122,6 +139,8 @@ class Playback:
 
 
 class Speaker:
+    drainable = True
+
     def __init__(self, device=None, sample_rate=48000):
         self.device = device
         self.sample_rate = sample_rate

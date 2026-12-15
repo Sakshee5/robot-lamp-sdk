@@ -206,11 +206,11 @@ class RobotTests(unittest.TestCase):
 
     def test_profile_enforces_claims(self):
         for value in ["dance_gangnam", "unknown", "stop", "nod, nod", "set_light"]:
-            config = f"body: {{type: simulated, resources: [lamp.motion], capabilities: [{value}]}}"
+            config = f"capabilities: [{value}]\nbody: {{type: simulated, resources: [lamp.motion]}}"
             with self.subTest(value=value), patch.object(Path, "read_text", return_value=config):
                 with self.assertRaises(ValueError):
                     load_profile("test/test.yaml")
-        config = "body: {type: simulated, resources: [lamp.led], capabilities: [blink]}"
+        config = "capabilities: [blink]\nbody: {type: simulated, resources: [lamp.led]}"
         with patch.object(Path, "read_text", return_value=config):
             _, (lamp,) = load_profile("test/test.yaml")
         self.assertEqual(set(lamp.describe()["operations"]), {"blink"})

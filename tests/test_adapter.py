@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 import numpy as np
 
 from robot_lamp_sdk import Calibration, Robot
-from robot_lamp_sdk.adapter import RESOURCES, LampAdapter, RobotAdapter
+from robot_lamp_sdk.adapter import RESOURCES, RobotAdapter
 from robot_lamp_sdk.adapter.capabilities import ROBOT_OPERATIONS
 from robot_lamp_sdk.utils.validation import check_schema, validate
 
@@ -72,7 +72,7 @@ class TestAdapter(unittest.TestCase):
 
     def test_state_timestamp_and_pose_use_one_clock_read(self):
         clock = MagicMock(return_value=12.5)
-        adapter = LampAdapter("test", clock=clock)
+        adapter = RobotAdapter("test", robot=Robot(clock=clock))
         with adapter.open() as session:
             clock.reset_mock()
             stamp, state = session.latest("lamp.state")
@@ -121,9 +121,9 @@ class TestAdapter(unittest.TestCase):
         robot = Robot(clock=lambda: 0)
         robot.capabilities["custom"] = robot.capabilities["nod"]
         self.assertEqual(robot.start("custom").poll()["status"], "running")
-        self.assertNotIn("custom", LampAdapter("test", robot=robot).operations)
+        self.assertNotIn("custom", RobotAdapter("test", robot=robot).operations)
         with self.assertRaisesRegex(ValueError, "Unavailable robot capability custom"):
-            LampAdapter("test", robot=robot, capabilities=["custom"])
+            RobotAdapter("test", robot=robot, capabilities=["custom"])
 
     def test_handles(self):
         now = 0
@@ -163,7 +163,7 @@ class TestAdapter(unittest.TestCase):
                     self.assertEqual(session.latest("lamp.state")[1], robot.state())
 
     def test_invalid_command_does_not_interrupt_playback(self):
-        with LampAdapter("test", clock=lambda: 0).open() as session:
+        with RobotAdapter("test", robot=Robot(clock=lambda: 0)).open() as session:
             nod = session.start("nod", {})
             with self.assertRaises(ValueError):
                 session.start("move_joints", {"joints": {"unknown": 1}})

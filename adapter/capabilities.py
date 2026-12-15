@@ -40,6 +40,7 @@ ROBOT_OPERATIONS = {
     "curious": Operation(MOTION),
     "shy": Operation(GESTURE),
     "idle_shift": Operation(MOTION, "idle-shift.v1"),
+    "sway": Operation(MOTION),
     "blink": Operation(LIGHT),
     "pulse": Operation(LIGHT),
     "capture_frame": Operation(("camera.rgb",), output="timestamped-png.v1"),
@@ -82,6 +83,8 @@ def operations_for(robot, names, resources):
         }
         if name in ("audio.output", "audio.stream"):
             info["sample_rate"] = robot.speaker.sample_rate
+        if name == "audio.stream" and getattr(robot.speaker, "drainable", False) is True:
+            info["drainable"] = True
         if name != "audio.stream":
             info["parameters"] = IMAGE_POINT if spec.input == "image-point.v1" else command.parameters
         operations[name] = info

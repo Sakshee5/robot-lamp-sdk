@@ -26,6 +26,7 @@ from .shy import Shy
 from .spin import Spin
 from .stand import Stand
 from .stop import Stop
+from .sway import Sway
 
 
 def robot_capabilities(robot):
@@ -63,6 +64,7 @@ def build_registry(joints) -> dict[str, BodyCapability]:
         Curious(),
         Shy(),
         IdleShift(),
+        Sway(),
         Blink(),
         Pulse(),
     )

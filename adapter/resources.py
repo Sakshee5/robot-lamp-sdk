@@ -27,5 +27,3 @@ RESOURCES: dict[str, Stream | WriteResource] = {
     "audio.input": Stream("microphone", "latest_block", "mono-f32.v1"),
     "audio.output": WriteResource("speaker"),
 }
-
-BODY_RESOURCES = tuple(name for name, spec in RESOURCES.items() if spec.device == "body")
