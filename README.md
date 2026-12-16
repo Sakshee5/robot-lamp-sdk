@@ -6,7 +6,9 @@ Noodle is a robot desk lamp that expresses itself through movement and light. Wh
   <img src="sim/robot/dummy-lamp.png" width="440" alt="Noodle, a white desk lamp with a jointed arm, casting a warm pool of light in the 3D simulator">
 </p>
 
-Control Noodle from Python and watch it move in your browser. The lamp is simulated. The webcam, microphone, and speaker are real and optional.
+Control Noodle from Python and watch it move in your browser. The lamp is simulated. The webcam, microphone, and speaker come from the system running it and are optional.
+
+Start with the [Python prompt](#quick-start) to control Noodle directly. To [add a command](docs/understanding_capabilities.md#adding-a-lamp-capability), work in the SDK. To share Noodle with the behavior controller, use the [optional lamp adapter](adapter/ADAPTER.md).
 
 ## Quick start
 
@@ -33,7 +35,7 @@ robot.execute("nod")
 
 If the browser doesn’t open, use the URL printed in the terminal. Type `exit()` at the Python prompt to quit and release the devices. Closing the tab leaves the robot running.
 
-## At the Python prompt
+## Other Capabilities
 
 ### Set the light and aim it
 
@@ -65,7 +67,7 @@ height, width = bgr.shape[:2]
 robot.execute("aim_light_at", {"x": 0.5, "y": 0.5, "aspect": width / height})
 ```
 
-The white ring marks the target. The glow shows where the simulated beam lands. Change `"x": 0.5` to `"x": 0.25` to aim left of center. To follow a moving bottle automatically, [start the behavior controller](#serve-the-laptop-profile).
+The white ring marks the target. The glow shows where the simulated beam lands. Change `"x": 0.5` to `"x": 0.25` to aim left of center. To follow a moving bottle automatically, [serve the lamp for the behavior controller](#serve-the-laptop-profile).
 
 ### Choose and check devices
 
@@ -80,28 +82,21 @@ You can use `--camera none`, `--no-microphone`, and `--no-speaker` independently
 
 ## Serve the laptop profile
 
-Use the [behavior controller](https://github.com/Sakshee5/robot-behavior-controllers) to coordinate actions such as following an object while briefly pausing to nod. The controller runs separately and connects to Noodle through the lamp adapter.
+Use the [lamp adapter](adapter/ADAPTER.md) when the behavior controller or another Python process needs to share one running Noodle. The [laptop profile](adapter/profiles/lamp_noodle/laptop.yaml) opens the webcam, microphone and speaker on startup. You can also [start asleep](adapter/ADAPTER.md#controller-sleep-mode) or [create a profile without peripherals](adapter/ADAPTER.md#create-a-profile-without-peripherals).
 
-The [laptop profile](adapter/profiles/lamp_noodle/laptop.yaml) uses the webcam, microphone, and speaker. The controller defaults to a local YOLO26s ONNX model for object detection. To try the controller without those devices or the model, [create a desk profile](docs/adapter.md#create-a-profile-without-peripherals).
-
-Exit the Python prompt and start the laptop service from the SDK directory.
+Exit the Python prompt and start the service from the SDK directory.
 
 ```powershell
 uv run robot serve lamp_noodle/laptop
 ```
 
-Wait for `READY`. Open the printed simulator URL or [connect the controller in a second terminal](docs/adapter.md#connect-the-behavior-controller). The service keeps running until you press Ctrl+C.
-
-### Controller sleep mode
-
-The regular serve command opens the configured peripherals on startup. Use `uv run robot serve lamp_noodle/laptop --start-asleep` to keep the camera, microphone and speaker closed until a compatible controller wakes the lamp. Use **Wake up** in Behavior Studio outside scheduled sleep hours.
-
-When the controller requests rest, the SDK freezes current playback, saves the light setting, switches the light off, closes peripheral drivers and hides the preview. The controller can still run droop and neutral. Other adapter clients can read pose telemetry but cannot move the lamp or access the sensors. A disconnected controller leaves devices closed until a new controller adopts the sleeping session. This coordination applies to the local service. It does not prevent unrelated applications from opening released hardware.
+Wait for `READY`, then open the printed simulator URL. To coordinate actions such as nodding while tracking a bottle, follow the [behavior controller setup](https://github.com/Sakshee5/robot-behavior-controllers/blob/main/docs/getting-started.md). The service keeps running until you press Ctrl+C.
 
 ## For developers
 
-- [Architecture](docs/architectural_decisions.md) explains how the SDK, adapter, and controller divide responsibility and [how to add a capability](docs/architectural_decisions.md#adding-a-lamp-capability).
-- [Lamp adapter](docs/adapter.md) covers device profiles, resource claims, and Python clients.
+- [Understanding capabilities](docs/understanding_capabilities.md) covers playback, cancellation, camera data and [adding a body gesture](docs/understanding_capabilities.md#add-a-body-gesture).
+- [Lamp adapter](adapter/ADAPTER.md) explains how profiles match, which operations clients can use and how to [connect a Python client](adapter/ADAPTER.md#connect-a-python-client).
+- [Adding a behavior](https://github.com/Sakshee5/robot-behavior-controllers/blob/main/docs/adding-a-behavior.md) covers deciding when to run commands or combine them into a routine.
 
 Run the SDK and viewer tests from the repository root.
 

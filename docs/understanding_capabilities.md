@@ -1,6 +1,10 @@
 # Understanding capabilities
 
-A **capability** is one command Noodle can perform, such as `nod` or `capture_frame`. A **behavior** decides when to use commands. For example, the controller’s `acknowledge` behavior asks Noodle to nod three times, waiting for each nod to finish.
+A **capability** is one command Noodle can perform, such as `nod` or `capture_frame`. A **behavior** decides when to use commands. For example, the controller’s `acknowledge` behavior asks Noodle to nod three times by default, waiting for each nod to finish.
+
+Use this guide to [sequence gestures](#play-two-gestures-in-sequence), [handle interruptions](#what-happens-when-commands-overlap), [work with the camera](#camera-examples) or [add a capability](#adding-a-lamp-capability).
+
+## List available commands
 
 At the [Noodle Python prompt](../README.md#quick-start), see what your robot can do and which arguments a command accepts.
 
@@ -60,7 +64,7 @@ The nod takes over motion. The light would finish fading on its own, but `shy.ca
 - Use `handle.cancel()` to stop what that action still controls. Cancelling a finished action has no effect.
 - Use `robot.execute("stop")` to hold the current pose and lighting and silence the speaker. On a shared robot, **this affects every client**.
 
-Direct commands bypass the [controller’s access rules](architectural_decisions.md#who-controls-the-lamp). The same replacement rules apply to commands from different service clients.
+Direct commands bypass the [controller’s access rules](../adapter/ADAPTER.md#who-controls-the-lamp). The same replacement rules apply to commands from different service clients.
 
 ## Camera examples
 
@@ -108,4 +112,32 @@ point_time, xyz_m = robot.camera.latest_pointcloud()
 
 Use `latest_rgbd()` when color and depth must come from the same frame. Separate calls can return different timestamps. Treat the arrays as read-only.
 
-To implement a new command, see [Adding a lamp capability](architectural_decisions.md#adding-a-lamp-capability).
+## Adding a lamp capability
+
+| What you want to add | Where to start |
+| --- | --- |
+| A gesture or light effect | [Add a body gesture](#add-a-body-gesture) using `BodyCapability`. |
+| A device operation | Implement `RobotCapability.start(robot, arguments)` and return a handle, as in [`capture_frame`](../src/capabilities/capture_frame.py). Register it in [`robot_capabilities()`](../src/capabilities/registry.py) when the device is configured. |
+| A gesture that also uses another device | Override `BodyCapability.start()` to coordinate the drivers, as in [`Dance`](../src/capabilities/_dance.py). |
+| A rule for when to nod or what to follow | [Add a behavior](https://github.com/Sakshee5/robot-behavior-controllers/blob/main/docs/adding-a-behavior.md) in the controller. |
+
+### Add a body gesture
+
+1. Create `src/capabilities/<name>.py`. Subclass [`BodyCapability`](../src/capabilities/base.py), set `name` to the filename stem and write a description. Commands take no arguments by default. For a parameter schema, see [`set_light`](../src/capabilities/set_light.py).
+2. Implement `run(self, body, arguments)`. Read the starting pose or light from `body.pose` or `body.light` and return a single `body.play(...)` call. Each track is a list of `(duration_in_seconds, targets)` pairs. Omitted settings retain their previous values. See [`nod`](../src/capabilities/nod.py) for motion or [`shy`](../src/capabilities/shy.py) for motion and light together.
+3. Import the class in [`registry.py`](../src/capabilities/registry.py) and add an instance to `build_registry()`. Update the command inventory and test the gesture in [`test_lamp.py`](../tests/test_lamp.py).
+4. Restart the [Python prompt](../README.md#quick-start) and try `robot.start("<name>")`. Use the returned handle to check completion and cancellation.
+
+Keep `run()` short. It holds the lamp lock while the SDK validates the tracks and applies joint speed limits. Return the handle immediately so callers can poll or cancel [playback](../src/body/playback.py).
+
+For a routine with audio, [`Dance.start()`](../src/capabilities/_dance.py) resamples the recording to the speaker rate and starts audio before the body timeline. One handle tracks all three outputs. The speaker and body use independent clocks, so device latency can affect timing.
+
+### Publish a capability through the adapter
+
+This step is optional. Once registered, the command works directly in Python.
+
+1. Add the operation to [`ROBOT_OPERATIONS`](../adapter/capabilities.py). Declare its input and output schemas and every resource it reads or writes. For example, `"nod": Operation(MOTION)` uses the defaults `empty.v1` and `playback.v1`.
+2. Verify that the declared claims match the outputs the command changes in [`test_adapter.py`](../tests/test_adapter.py).
+3. [Choose what to publish](../adapter/ADAPTER.md#choose-what-to-publish) in the SDK profile, then [inspect the profile](../adapter/ADAPTER.md#inspect-a-profile) to confirm the operation appears.
+
+To use it in a behavior, see [how the two profiles work together](../adapter/ADAPTER.md#how-the-two-profiles-work-together).
