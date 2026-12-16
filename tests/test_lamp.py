@@ -26,7 +26,7 @@ class LampTest(unittest.TestCase):
         self.assertEqual(set(self.lamp.capabilities), {
             "move_joints", "set_light", "stop", "nod", "stand", "neutral", "droop", "spin", "dance_gangnam",
             "dance_uptown_funk", "dance_stayin_alive", "excited", "curious", "shy", "blink", "pulse",
-            "idle_shift", "greet_person", "aim_light_at",
+            "idle_shift", "sway", "greet_person", "aim_light_at",
         })
         self.lamp.execute("set_light", {"brightness": 0.4})
         with self.assertRaisesRegex(ValueError, "target"):
@@ -100,6 +100,30 @@ class LampTest(unittest.TestCase):
                 self.assertEqual(self.lamp.state()["led"], led)
                 self.now = begin + duration
                 self.assertTrue(self.lamp.state()["is_neutral"])
+
+    def test_sway_repeats_without_drift_and_yields_from_current_pose(self):
+        for limit in ("minimum", "maximum"):
+            start = {name: getattr(joint, limit) for name, joint in self.lamp.joints.items()}
+            self.now += self.lamp.execute("move_joints", {"joints": start})["duration_s"]
+            for _ in range(3):
+                handle = self.lamp.start("sway", {})
+                self.assertTrue(any(s.target != start for s in self.lamp.motion.segments))
+                for beat in self.lamp.motion.segments:
+                    for name, target in beat.target.items():
+                        joint = self.lamp.joints[name]
+                        self.assertTrue(joint.minimum <= target <= joint.maximum)
+                        self.assertLessEqual(1.5 * abs(target - beat.source[name]),
+                                             self.lamp.speeds[name] * (beat.end - beat.start) + 1e-8)
+                self.now += handle.receipt["duration_s"] + .001
+                self.assertEqual(handle.poll()["status"], "completed")
+                self.assertEqual(self.lamp.state()["joints_deg"], start)
+        handle = self.lamp.start("sway", {})
+        self.now += .5
+        pose = self.lamp.state()["joints_deg"]
+        handle.cancel()
+        self.now += 10
+        self.assertEqual(self.lamp.state()["joints_deg"], pose)
+        self.assertIsNone(self.lamp.state()["motion"])
 
     def test_idle_windows_settle_at_the_deadline_within_joint_speeds(self):
         for seconds in (1, 2, 17, 30):

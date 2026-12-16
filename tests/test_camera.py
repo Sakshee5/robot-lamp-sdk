@@ -6,7 +6,8 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 from base64 import b64decode
 
-from robot_lamp_sdk.adapter import CameraAdapter
+from robot_lamp_sdk import Robot
+from robot_lamp_sdk.adapter import RobotAdapter
 from robot_lamp_sdk.camera.webcam import Camera, default_webcam
 
 
@@ -38,7 +39,7 @@ class TestCamera(unittest.TestCase):
     def test_frame(self):
         source = MagicMock()
         source.latest_frame.return_value = (1., np.zeros((3, 4, 3), np.uint8))
-        camera = CameraAdapter("test", source=source, resources=["camera.rgb"])
+        camera = RobotAdapter("test", robot=Robot(body=None, camera=source), resources=["camera.rgb"])
         json.dumps(camera.describe())
         with camera.open() as session:
             handle = session.start("capture_frame", {})

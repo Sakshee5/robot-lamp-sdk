@@ -55,7 +55,6 @@ def load_profile(path):
     config = yaml.safe_load(path.read_text(encoding="utf8"))
     if not isinstance(config, dict) or not config:
         raise ValueError("Expected at least one hardware device")
-    explicit = "capabilities" in config
     capabilities = config.pop("capabilities", [])
     devices = {"body": None}
     selected = {}
@@ -67,12 +66,8 @@ def load_profile(path):
         options = settings.copy()
         selected[name] = _resources(name, options.pop("resources", None))
         if name == "body":
-            if options.get("type") != "simulated" or options.keys() - {"type", "capabilities"}:
-                raise ValueError("Expected a simulated body with optional capabilities")
-            if "capabilities" in options:
-                if explicit:
-                    raise ValueError("Declare capabilities only once at robot level")
-                capabilities = options["capabilities"]
+            if options != {"type": "simulated"}:
+                raise ValueError("Expected a simulated body with only type and resources")
             devices["body"] = options["type"]
         elif name == "camera":
             devices["camera"], devices["camera_options"] = _camera(options, selected[name])
@@ -89,11 +84,5 @@ def load_profile(path):
         capabilities = None
     elif not isinstance(capabilities, list):
         raise ValueError("Expected capabilities to be 'all' or a list")
-    elif not explicit:
-        # Older profiles enabled these calls implicitly with their device resources.
-        if "camera.rgb" in resources:
-            capabilities.append("capture_frame")
-        if "audio.output" in resources:
-            capabilities.append("audio.output")
     provider = RobotAdapter(robot, robot=Robot(**devices), resources=resources, capabilities=capabilities)
     return robot, [provider]

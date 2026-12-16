@@ -28,7 +28,8 @@ The adapter publishes only the image-point form of `aim_light_at`. It requires R
 
 1. [Start the laptop service](../README.md#serve-the-laptop-profile) in the SDK terminal. Leave it running.
 2. Open a second terminal in the sibling [behavior_controllers checkout](https://github.com/Sakshee5/robot-behavior-controllers). Its laptop profile defaults to a local YOLO26s ONNX model at `assets/models/yolo26s.onnx`. If yours is elsewhere, append `--model PATH` to the command below.
-3. Run the controller with the lamp adapter loaded for this session.
+3. Set `OPENAI_API_KEY` in the controller terminal. The laptop controller starts `voice_session` when awake and streams microphone audio to OpenAI, including during speaker loans to dances and music. See [the controller setup](https://github.com/Sakshee5/robot-behavior-controllers#run-coordinated-behaviors) for details.
+4. Run the controller with the lamp adapter loaded for this session.
 
 ```powershell
 uv run --with-editable ../robot_lamp_sdk behaviors serve lamp_noodle/laptop --adapter lamp
@@ -36,7 +37,7 @@ uv run --with-editable ../robot_lamp_sdk behaviors serve lamp_noodle/laptop --ad
 
 Open [Behavior Studio](http://127.0.0.1:8765/). Place one bottle in view, select `bottle` as the target in **Follow object**, and start following. Try **Acknowledge** while the bottle remains visible. Press Ctrl+C in each terminal to shut down.
 
-The running service publishes a `visualizations` list on its first provider. The dashboard shows the simulator for `lamp.state` and the camera preview for `camera.rgb` or `camera.rgbd`. Either view can fill the main panel alone. With both streams, the SDK renders the scene and camera in a shared iframe to keep the beam projection synchronized. With neither, the dashboard shows controls and traces only.
+The service returns `config` and `providers` during discovery. Its first provider publishes a `visualizations` list with a URL for each view. The dashboard shows the simulator for `lamp.state` and the camera preview for `camera.rgb` or `camera.rgbd`. Either view can fill the main panel alone. With both streams, the SDK renders the scene and camera in a shared iframe to keep the beam projection synchronized. With neither, the dashboard shows controls and traces only.
 
 ### Why are there two profiles?
 
@@ -65,7 +66,7 @@ uv run robot check lamp_noodle/desk
 uv run robot serve lamp_noodle/desk
 ```
 
-Open the printed viewer URL. To try the controller without a detector model, create `profiles/lamp_noodle/desk.yaml` in the controller checkout with `[acknowledge, neutral]` as its contents. From that checkout, run the following command in a second terminal.
+Open the printed viewer URL. To try the controller without a detector model or voice session, create `profiles/lamp_noodle/desk.yaml` in the controller checkout with `behaviors: [acknowledge, neutral]` as its contents. From that checkout, run the following command in a second terminal.
 
 ```powershell
 uv run --with-editable ../robot_lamp_sdk behaviors serve lamp_noodle/desk --adapter lamp
@@ -81,9 +82,11 @@ Each configured device needs a nonempty `resources` list. Omit a device to leave
 | --- | --- |
 | `capabilities: all` | Publish every mapped operation supported by the selected devices, resources, and calibration. |
 | `capabilities: [nod, blink]` | Publish exactly these operations. Validation fails if a requirement is missing. |
-| `capabilities: []` | Publish streams only. |
+| `capabilities: []` or omitted | Publish streams only. |
 
-Older profiles can declare `body.capabilities`. Use only one declaration. You can also pass an explicit YAML path to `check` or `serve`.
+Device resources alone never publish operations. You can pass an explicit YAML path to `check` or `serve`.
+
+In Python, use `RobotAdapter` from `robot_lamp_sdk.adapter` for any combination of devices. For example, `RobotAdapter("lamp_noodle", robot=Robot(body=None, camera=source), resources=["camera.rgb"])` exposes a camera by itself. Import `Robot` and `Calibration` from `robot_lamp_sdk`.
 
 ### Resource reference
 
@@ -107,6 +110,10 @@ For RealSense, set `camera.type` to `realsense`. Selecting only `camera.rgb` ski
 For an ordered microphone, `session.read_since("audio.input", None)` returns a cursor at the live edge and no samples. Pass that cursor back to read all subsequent mono float32 blocks and the next cursor. Readers are independent. The driver keeps 25 blocks (about half a second). An expired cursor raises a buffer overrun. Re-establish a cursor to intentionally skip the gap.
 
 Use `session.start("audio.stream", {})` once for continuous playback. The returned handle accepts `append(samples)` at the advertised sample rate, buffers up to four seconds and renders silence when empty. Call `flush()` to discard queued speech or `cancel()` to stop the stream. A new playback replaces the previous stream. These methods work through the loopback service and in-process adapter.
+
+For a finite stream, check the operation's `drainable: true` metadata. A running handle reports `queued_frames`, `available_frames` and cumulative `rendered_frames` in `poll()`. The last count excludes inserted silence. Append no more than the available capacity, call `finish()` once at end of input, and wait for `completed` after the device drains. A temporary empty buffer keeps the stream open. Appending to a sealed stream fails. Cancellation still discards queued output immediately.
+
+Use `session.start("sway", {})` for one motion-only cycle from the current pose. Natural completion settles at the original pose. Cancellation freezes the current pose and leaves the speaker and LED alone. The randomized idle sequence is independent.
 
 For calibrated greetings, `greet_image` accepts the same image coordinates as `aim_light_at`. The native `greet_person` operation retains its base-frame target. `idle_shift` accepts an optional `duration_s` from 1 to 30 seconds for a bounded movement window.
 

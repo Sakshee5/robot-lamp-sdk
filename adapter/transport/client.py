@@ -35,7 +35,7 @@ class Connection:
 
     def discover(self):
         reply, _ = self.request("describe")
-        return reply["providers"]
+        return reply
 
 
 @contextmanager
@@ -69,6 +69,9 @@ class RemoteOperation:
 
     def flush(self):
         self.connection.request("flush", handle=self.key)
+
+    def finish(self):
+        self.connection.request("finish", handle=self.key)
 
     def poll(self):
         self._update("poll")
@@ -124,9 +127,8 @@ class RemoteSession:
 
 
 class RemoteProvider:
-    def __init__(self, robot, port, manifest, config, viewer_url):
+    def __init__(self, robot, port, manifest, config):
         self.config = config
-        self.viewer_url = viewer_url
         self.robot = robot
         self.port = port
         self.manifest = manifest
@@ -137,7 +139,7 @@ class RemoteProvider:
     @contextmanager
     def open(self):
         with _connection(self.robot, self.port, self.config) as connection:
-            if self.manifest not in connection.discover():
+            if self.manifest not in connection.discover()["providers"]:
                 raise RuntimeError("Robot inventory changed after discovery")
             yield RemoteSession(connection, self.manifest)
 
@@ -145,6 +147,5 @@ class RemoteProvider:
 def connect(robot, port=8764, *, config=None):
     """Discover providers in a running namespace without opening physical devices."""
     with _connection(robot, port, config) as connection:
-        reply, _ = connection.request("describe")
-        return [RemoteProvider(robot, port, m, reply["config"], reply["viewer_url"])
-                for m in reply["providers"]]
+        reply = connection.discover()
+        return [RemoteProvider(robot, port, m, reply["config"]) for m in reply["providers"]]

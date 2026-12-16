@@ -12,7 +12,6 @@ class RobotServer(ThreadingTCPServer):
     def __init__(self, robot, port):
         self.robot = robot
         self.config = None
-        self.viewer_url = None
         self.streams = {}
         self.manifests = []
         self.operations = {}
@@ -90,8 +89,7 @@ class Handler(StreamRequestHandler):
                              f"requested {self.server.robot}/{request['config']}")
         action = request["action"]
         if action == "describe":
-            return {"providers": self.server.manifests, "config": self.server.config,
-                    "viewer_url": self.server.viewer_url}, ()
+            return {"providers": self.server.manifests, "config": self.server.config}, ()
         name = request["name"]
         if action in ("adopt_rest", "set_rest"):
             session = self.server.rest_session
@@ -107,19 +105,20 @@ class Handler(StreamRequestHandler):
         if action == "read_since":
             cursor, blocks = self.server.streams[name].read_since(name, request["cursor"])
             return {"cursor": cursor}, blocks
-        if action in ("append", "flush"):
+        if action in ("append", "flush", "finish"):
             rest = self.server.rest_session
             if rest is not None and rest.provider.robot.rest_owner is not None:
                 raise RuntimeError("Robot is sleeping")
             handle = self.running.get(request["handle"])
-            if handle is None or not callable(getattr(handle, action, None)):
+            command = getattr(handle, action, None)
+            if not callable(command):
                 raise ValueError("Unknown or inactive audio stream")
-            if action == "append" and len(arrays) == 1 and arrays[0].dtype.str == "<f4":
-                handle.append(arrays[0])
-            elif action == "flush" and not arrays:
-                handle.flush()
-            else:
-                raise ValueError("Invalid audio stream command")
+            if action == "append":
+                if len(arrays) != 1 or arrays[0].dtype.str != "<f4":
+                    raise ValueError("Expected one float32 audio buffer")
+            elif arrays:
+                raise ValueError("Unexpected audio buffer")
+            command(*arrays)
             return {}, ()
         if action == "latest":
             stamp, payload = self.server.streams[name].latest(name)

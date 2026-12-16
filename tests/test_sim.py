@@ -29,10 +29,11 @@ class SimulatorTests(unittest.TestCase):
             with self.subTest(streams=streams), service.RobotServer("lamp_noodle", 0) as host:
                 host.streams = dict.fromkeys(streams)
                 host.manifests = [{}]
-                service.publish_viewer(host, "http://127.0.0.1:9000/")
+                url = "http://127.0.0.1:9000/"
+                service.publish_viewer(host, url)
                 views = host.manifests[0]["visualizations"]
                 self.assertEqual([(v["viewport"], v["placement"]) for v in views], expected)
-                self.assertTrue(all(v["url"] == host.viewer_url for v in views))
+                self.assertTrue(all(v["url"] == url for v in views))
 
     def test_viewer_uses_the_active_camera_calibration(self):
         calibration = Calibration(position=(.1, -.1, .8), distance_m=.8, horizontal_fov_deg=90)
@@ -60,10 +61,11 @@ class SimulatorTests(unittest.TestCase):
     def test_serve_publishes_viewer_without_opening_browser(self):
         def check(host):
             self.assertEqual(host.config, "laptop")
-            self.assertIn(host.viewer_url, output.getvalue())
-            with urlopen(host.viewer_url + "info", timeout=3) as response:
+            url = host.manifests[0]["visualizations"][0]["url"]
+            self.assertIn(url, output.getvalue())
+            with urlopen(url + "info", timeout=3) as response:
                 self.assertEqual(json.load(response), {"lamp": True, "camera": True})
-            with urlopen(host.viewer_url + "camera.jpg", timeout=3) as response:
+            with urlopen(url + "camera.jpg", timeout=3) as response:
                 self.assertEqual(response.headers["Content-Type"], "image/jpeg")
 
         def frame():

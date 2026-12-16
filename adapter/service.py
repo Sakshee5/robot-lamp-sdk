@@ -69,7 +69,6 @@ def publish_viewer(host, url):
         views.append(dict(id="camera", title="Camera preview", type="embed",
                           placement="secondary" if views else "primary",
                           url=url, viewport="camera", icon="video"))
-    host.viewer_url = url
     # The service exposes a single viewer, even when several providers share a robot.
     host.manifests[0] = dict(host.manifests[0], visualizations=views)
 

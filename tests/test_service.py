@@ -10,8 +10,9 @@ import numpy as np
 from robot_lamp_sdk import Robot
 from robot_lamp_sdk.camera import Camera, RealSense
 from robot_lamp_sdk.audio import Microphone, Speaker
-from robot_lamp_sdk.adapter import RESOURCES, AudioAdapter, CameraAdapter, RobotAdapter, connect, load_profile
+from robot_lamp_sdk.adapter import RESOURCES, RobotAdapter, connect, load_profile
 from robot_lamp_sdk.adapter.service import server
+from robot_lamp_sdk.adapter.transport.client import _connection
 from robot_lamp_sdk.adapter.transport.server import Handler
 
 
@@ -56,6 +57,13 @@ class DepthCamera:
 
 
 class ServiceTests(unittest.TestCase):
+    def test_discovery_returns_only_config_and_providers(self):
+        provider = RobotAdapter("lamp_noodle")
+        with serving(provider) as port, _connection("lamp_noodle", port, None) as connection:
+            reply = connection.discover()
+            self.assertEqual(set(reply), {"config", "providers"})
+            self.assertEqual(reply["providers"], [provider.describe()])
+
     def test_laptop_serves_everything_except_depth_products(self):
         with patch.object(Camera, "open") as opened:
             namespace, providers = load_profile("lamp_noodle/laptop")
@@ -79,8 +87,8 @@ class ServiceTests(unittest.TestCase):
             opened.assert_not_called()
 
     def test_ordered_microphone_and_streaming_speaker_over_loopback(self):
-        mic = AudioAdapter("lamp_noodle", "audio.input", Microphone())
-        out = AudioAdapter("lamp_noodle", "audio.output", Speaker())
+        mic = RobotAdapter("lamp_noodle", name="mic", robot=Robot(body=None, microphone=True))
+        out = RobotAdapter("lamp_noodle", robot=Robot(body=None, speaker=True))
         driver = MagicMock()
 
         def push(value):
@@ -120,6 +128,39 @@ class ServiceTests(unittest.TestCase):
                     handle.append(np.zeros(48000 * 5, np.float32))
                 self.assertEqual(handle.poll()["status"], "running")
                 handle.cancel()
+                driver.OutputStream.return_value.abort.assert_called_once()
+
+    def test_stream_finish_waits_for_device_and_cancel_aborts_drain(self):
+        sink = RobotAdapter("lamp_noodle", robot=Robot(body=None, speaker=Speaker(sample_rate=8000)))
+        driver = MagicMock()
+        driver.CallbackStop = StopIteration
+        with patch("robot_lamp_sdk.audio.speaker._driver", return_value=driver), serving(sink) as port:
+            remote, = connect("lamp_noodle", port)
+            self.assertTrue(remote.describe()["operations"]["audio.stream"]["drainable"])
+            with remote.open() as session:
+                stream = session.start("audio.stream", {})
+                callbacks = driver.OutputStream.call_args.kwargs
+                stream.append([.25, -.25, .5])
+                self.assertEqual(stream.poll()["available_frames"], 31997)
+                stream.finish()
+                with self.assertRaisesRegex(RuntimeError, "active audio stream"):
+                    stream.append([.1])
+                data = np.empty((2, 1), np.float32)
+                callbacks["callback"](data, 2, None, None)
+                self.assertEqual(stream.poll()["queued_frames"], 1)
+                with self.assertRaises(StopIteration):
+                    callbacks["callback"](data, 2, None, None)
+                np.testing.assert_allclose(data[:, 0], [.5, 0])
+                state = stream.poll()
+                self.assertEqual((state["status"], state["rendered_frames"], state["available_frames"]),
+                                 ("running", 3, 0))
+                callbacks["finished_callback"]()
+                self.assertEqual(stream.poll()["status"], "completed")
+                other = session.start("audio.stream", {})
+                other.append([.3])
+                other.finish()
+                other.cancel()
+                self.assertEqual(other.poll()["status"], "cancelled")
                 driver.OutputStream.return_value.abort.assert_called_once()
 
     def test_duplicate_routes_fail_before_opening_devices(self):
@@ -166,7 +207,7 @@ class ServiceTests(unittest.TestCase):
         source = DepthCamera()
         pixels = np.random.default_rng(42).integers(0, 256, (480, 640, 3), dtype=np.uint8)
         source.latest_frame = Mock(return_value=(1., pixels))
-        adapter = CameraAdapter("lamp_noodle", source=source, resources=["camera.rgb"])
+        adapter = RobotAdapter("lamp_noodle", robot=Robot(body=None, camera=source), resources=["camera.rgb"])
         expected = dict(adapter.robot.capture_frame(pixels).result, timestamp=1.)
         self.assertGreater(len(expected["data_base64"]), 16384)
         with serving(adapter) as port:
@@ -212,6 +253,15 @@ class ServiceTests(unittest.TestCase):
                     self.assertEqual(provider.describe()["robot_id"], robot)
         with self.assertRaises(FileNotFoundError):
             load_profile("unknown_robot/missing")
+
+    def test_only_top_level_capabilities_publish_operations(self):
+        devices = "camera: {type: webcam, resources: [camera.rgb]}\nspeaker: {resources: [audio.output]}"
+        for selection in ("", "capabilities: []\n"):
+            with self.subTest(selection=selection):
+                _, (provider,) = load_yaml(selection + devices)
+                self.assertFalse(provider.describe()["operations"])
+        with self.assertRaises(ValueError):
+            load_yaml("body: {type: simulated, resources: [lamp.led], capabilities: [blink]}")
 
     def test_profile_discovery_does_not_open_hardware(self):
         for name, cls in [("webcam", Camera), ("realsense", RealSense)]:
@@ -261,7 +311,7 @@ class ServiceTests(unittest.TestCase):
             load_profile("bad-id/laptop.yaml")
 
     def test_namespace_and_depth(self):
-        adapter = CameraAdapter("lamp_noodle", source=DepthCamera(lambda: 12.5),
+        adapter = RobotAdapter("lamp_noodle", robot=Robot(body=None, camera=DepthCamera(lambda: 12.5)),
                                 resources=["camera.rgbd", "camera.pointcloud"])
         with serving(adapter) as port:
             with self.assertRaisesRegex(RuntimeError, "namespace mismatch"):
@@ -286,7 +336,9 @@ class ServiceTests(unittest.TestCase):
             options["callback"](samples[:, None], 2, None, None)
             return MagicMock()
         driver.InputStream.side_effect = receive
-        _, providers = load_yaml("microphone: {resources: [audio.input]}\nspeaker: {resources: [audio.output]}")
+        _, providers = load_yaml(
+            "capabilities: [audio.output]\nmicrophone: {resources: [audio.input]}\nspeaker: {resources: [audio.output]}"
+        )
         with patch.dict("sys.modules", sounddevice=driver), serving(*providers) as port:
             provider, = connect("lamp_noodle", port)
             with provider.open() as session:
@@ -316,7 +368,7 @@ class ServiceTests(unittest.TestCase):
 
     def test_early_audio_stop_survives_background_polling_and_keeps_connection(self):
         driver = MagicMock()
-        speaker = AudioAdapter("lamp_noodle", "audio.output", Speaker())
+        speaker = RobotAdapter("lamp_noodle", robot=Robot(body=None, speaker=True))
         with patch.dict("sys.modules", sounddevice=driver), serving(speaker) as port:
             provider, = connect("lamp_noodle", port)
             with provider.open() as output:
@@ -348,8 +400,9 @@ class ServiceTests(unittest.TestCase):
                 self.fail("Microphone did not report capture failure")
 
     def test_startup_failure_releases_previous_devices(self):
-        camera = CameraAdapter("lamp_noodle", source=DepthCamera(), resources=["camera.rgb"])
-        mic = AudioAdapter("lamp_noodle", "audio.input", Mock(open=Mock(side_effect=RuntimeError("offline"))))
+        camera = RobotAdapter("lamp_noodle", robot=Robot(body=None, camera=DepthCamera()), resources=["camera.rgb"])
+        microphone = Mock(sample_rate=48000, open=Mock(side_effect=RuntimeError("offline")))
+        mic = RobotAdapter("lamp_noodle", name="mic", robot=Robot(body=None, microphone=microphone))
         with self.assertRaisesRegex(RuntimeError, "offline"), serving(camera, mic):
             self.fail()
         with camera.open() as session:
@@ -359,7 +412,7 @@ class ServiceTests(unittest.TestCase):
         aborted = Event()
         driver = MagicMock()
         driver.OutputStream.return_value.abort.side_effect = aborted.set
-        speaker = AudioAdapter("lamp_noodle", "audio.output", Speaker())
+        speaker = RobotAdapter("lamp_noodle", robot=Robot(body=None, speaker=True))
         with patch.dict("sys.modules", sounddevice=driver), serving(speaker) as port:
             provider, = connect("lamp_noodle", port)
             with provider.open() as output:
@@ -368,7 +421,8 @@ class ServiceTests(unittest.TestCase):
 
     def test_shutdown_closes_live_connections(self):
         with ExitStack() as clients:
-            with serving(CameraAdapter("lamp_noodle", source=DepthCamera(), resources=["camera.rgb"])) as port:
+            camera = RobotAdapter("lamp_noodle", robot=Robot(body=None, camera=DepthCamera()), resources=["camera.rgb"])
+            with serving(camera) as port:
                 provider, = connect("lamp_noodle", port)
                 session = clients.enter_context(provider.open())
                 session.latest("camera.rgb")
@@ -388,7 +442,7 @@ class ServiceTests(unittest.TestCase):
 
     def test_direct_provider_respects_disabled_outputs(self):
         source = RealSense(rgbd=False, pointcloud=False)
-        camera = CameraAdapter("lamp_noodle", source=source, resources=["camera.rgb"])
+        camera = RobotAdapter("lamp_noodle", robot=Robot(body=None, camera=source), resources=["camera.rgb"])
         self.assertEqual(set(camera.describe()["streams"]), {"camera.rgb"})
         with self.assertRaisesRegex(ValueError, "camera.rgbd"):
-            CameraAdapter("lamp_noodle", source=source, resources=["camera.rgbd"])
+            RobotAdapter("lamp_noodle", robot=Robot(body=None, camera=source), resources=["camera.rgbd"])
