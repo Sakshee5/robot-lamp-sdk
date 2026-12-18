@@ -25,7 +25,7 @@ class TestAdapter(unittest.TestCase):
         schema = robot.capabilities["play_audio"].parameters
         check_schema(schema)
         adapter = RobotAdapter("test", robot=robot)
-        self.assertEqual(adapter.operations["audio.output"]["parameters"], schema)
+        self.assertEqual(adapter.operations["play_audio"]["parameters"], schema)
         for samples in ([-1, 0, 1], np.array([.25, -.5], dtype=np.float32)):
             args = {"samples": samples}
             validate(args, schema)
@@ -92,7 +92,7 @@ class TestAdapter(unittest.TestCase):
         lamp = robot.body
         self.assertEqual(set(adapter.operations), set(ROBOT_OPERATIONS))
         examples = {
-            "audio.output": {"samples": [.25]},
+            "play_audio": {"samples": [.25]},
             "move_joints": {"joints": {"base.yaw": 10}},
             "greet_image": {"x": .4, "y": .6, "aspect": 1.5},
             "aim_light_at": {"x": .4, "y": .6, "aspect": 1.5},

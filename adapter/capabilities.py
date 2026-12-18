@@ -48,8 +48,8 @@ ROBOT_OPERATIONS = {
         ("camera.rgb", *GESTURE), "image-point.v1", native="greet_person",
         description="Turn toward a normalized image point, blink, then return to rest.",
     ),
-    "audio.stream": Operation(("audio.output",), output="audio-stream.v1", native="stream_audio"),
-    "audio.output": Operation(("audio.output",), "mono-f32.v1", "empty.v1", native="play_audio"),
+    "stream_audio": Operation(("audio.output",), output="audio-stream.v1"),
+    "play_audio": Operation(("audio.output",), "mono-f32.v1", "empty.v1"),
 }
 
 
@@ -81,11 +81,11 @@ def operations_for(robot, names, resources):
             "claims": {key: RESOURCES[key].access for key in required},
             "description": spec.description or command.description,
         }
-        if name in ("audio.output", "audio.stream"):
+        if name in ("play_audio", "stream_audio"):
             info["sample_rate"] = robot.speaker.sample_rate
-        if name == "audio.stream" and getattr(robot.speaker, "drainable", False) is True:
+        if name == "stream_audio" and getattr(robot.speaker, "drainable", False) is True:
             info["drainable"] = True
-        if name != "audio.stream":
+        if name != "stream_audio":
             info["parameters"] = IMAGE_POINT if spec.input == "image-point.v1" else command.parameters
         operations[name] = info
     return operations

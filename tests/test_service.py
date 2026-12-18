@@ -78,8 +78,7 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(provider.name, "robot")
             robot = provider.robot
             self.assertIsInstance(robot, Robot)
-            self.assertEqual(set(provider.operations), (set(robot.capabilities) - {"play_audio", "stream_audio"})
-                             | {"audio.output", "audio.stream", "greet_image"})
+            self.assertEqual(set(provider.operations), set(robot.capabilities) | {"greet_image"})
             self.assertIsInstance(robot.camera, Camera)
             self.assertIsNone(robot.camera.device)
             self.assertIsInstance(robot.microphone, Microphone)
@@ -113,7 +112,7 @@ class ServiceTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "overrun"):
                     reader.read_since("audio.input", end)
 
-                handle = writer.start("audio.stream", {})
+                handle = writer.start("stream_audio", {})
                 render = driver.OutputStream.call_args.kwargs["callback"]
                 handle.append([.1, .2])
                 handle.append([.3, .4])
@@ -136,9 +135,9 @@ class ServiceTests(unittest.TestCase):
         driver.CallbackStop = StopIteration
         with patch("robot_lamp_sdk.audio.speaker._driver", return_value=driver), serving(sink) as port:
             remote, = connect("lamp_noodle", port)
-            self.assertTrue(remote.describe()["operations"]["audio.stream"]["drainable"])
+            self.assertTrue(remote.describe()["operations"]["stream_audio"]["drainable"])
             with remote.open() as session:
-                stream = session.start("audio.stream", {})
+                stream = session.start("stream_audio", {})
                 callbacks = driver.OutputStream.call_args.kwargs
                 stream.append([.25, -.25, .5])
                 self.assertEqual(stream.poll()["available_frames"], 31997)
@@ -156,7 +155,7 @@ class ServiceTests(unittest.TestCase):
                                  ("running", 3, 0))
                 callbacks["finished_callback"]()
                 self.assertEqual(stream.poll()["status"], "completed")
-                other = session.start("audio.stream", {})
+                other = session.start("stream_audio", {})
                 other.append([.3])
                 other.finish()
                 other.cancel()
@@ -337,7 +336,7 @@ class ServiceTests(unittest.TestCase):
             return MagicMock()
         driver.InputStream.side_effect = receive
         _, providers = load_yaml(
-            "capabilities: [audio.output]\nmicrophone: {resources: [audio.input]}\nspeaker: {resources: [audio.output]}"
+            "capabilities: [play_audio]\nmicrophone: {resources: [audio.input]}\nspeaker: {resources: [audio.output]}"
         )
         with patch.dict("sys.modules", sounddevice=driver), serving(*providers) as port:
             provider, = connect("lamp_noodle", port)
@@ -346,15 +345,15 @@ class ServiceTests(unittest.TestCase):
                 np.testing.assert_array_equal(block, samples)
             with provider.open() as output, provider.open() as other:
                 args = {"samples": samples}
-                handle = output.start("audio.output", args)
+                handle = output.start("play_audio", args)
                 self.assertEqual(handle.poll()["status"], "running")
                 for invalid in ([], .2):
                     with self.assertRaises(ValueError):
-                        other.start("audio.output", {"samples": invalid})
+                        other.start("play_audio", {"samples": invalid})
                 with self.assertRaisesRegex(RuntimeError, "between"):
-                    other.start("audio.output", {"samples": [2.]})
+                    other.start("play_audio", {"samples": [2.]})
                 self.assertEqual(handle.poll()["status"], "running")
-                next_handle = other.start("audio.output", args)
+                next_handle = other.start("play_audio", args)
                 handle.cancel()
                 handle.cancel()
                 self.assertEqual(handle.poll()["status"], "cancelled")
@@ -372,9 +371,9 @@ class ServiceTests(unittest.TestCase):
         with patch.dict("sys.modules", sounddevice=driver), serving(speaker) as port:
             provider, = connect("lamp_noodle", port)
             with provider.open() as output:
-                handle = output.start("audio.output", {"samples": [.5]})
+                handle = output.start("play_audio", {"samples": [.5]})
                 driver.OutputStream.call_args.kwargs["finished_callback"]()
-                other = output.start("audio.output", {"samples": [.25]})
+                other = output.start("play_audio", {"samples": [.25]})
                 for _ in range(2):
                     with self.assertRaisesRegex(RuntimeError, "Speaker playback failed.*stopped"):
                         handle.poll()
@@ -416,7 +415,7 @@ class ServiceTests(unittest.TestCase):
         with patch.dict("sys.modules", sounddevice=driver), serving(speaker) as port:
             provider, = connect("lamp_noodle", port)
             with provider.open() as output:
-                output.start("audio.output", {"samples": [.5]})
+                output.start("play_audio", {"samples": [.5]})
             self.assertTrue(aborted.wait(2))
 
     def test_shutdown_closes_live_connections(self):

@@ -72,7 +72,7 @@ class RobotAdapter:
 
     def start(self, name, arguments):
         info = self.operations[name]
-        if name == "audio.output":
+        if name == "play_audio":
             samples = arguments.get("samples")
             if isinstance(samples, np.ndarray) and samples.dtype != np.float32:
                 raise ValueError("Expected mono float32 audio")

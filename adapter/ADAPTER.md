@@ -142,7 +142,9 @@ To use an adapter in the same process, import `Robot` from `robot_lamp_sdk` and 
 
 For an ordered microphone, `session.read_since("audio.input", None)` returns a cursor at the live edge and no samples. Pass that cursor back to read all subsequent mono float32 blocks and the next cursor. Readers are independent. The driver keeps 25 blocks (about half a second). An expired cursor raises a buffer overrun. Re-establish a cursor to intentionally skip the gap.
 
-Use `session.start("audio.stream", {})` once for continuous playback. The returned handle accepts `append(samples)` at the advertised sample rate, buffers up to four seconds and renders silence when empty. Call `flush()` to discard queued speech or `cancel()` to stop the stream. A new playback replaces the previous stream. These methods work through the loopback service and in-process adapter.
+The operations `play_audio` (one clip) and `stream_audio` (continuous playback) both write the `audio.output` resource. When upgrading, change operation names in capability lists and calls from `audio.output` and `audio.stream` respectively. Keep `audio.output` in speaker resource lists. Upgrade the adapter and controller together.
+
+Use `session.start("stream_audio", {})` once for continuous playback. The returned handle accepts `append(samples)` at the advertised sample rate, buffers up to four seconds and renders silence when empty. Call `flush()` to discard queued speech or `cancel()` to stop the stream. A new playback replaces the previous stream. These methods work through the loopback service and in-process adapter.
 
 For a finite stream, check the operation's `drainable: true` metadata. A running handle reports `queued_frames`, `available_frames` and cumulative `rendered_frames` in `poll()`. The last count excludes inserted silence. Append no more than the available capacity, call `finish()` once at end of input, and wait for `completed` after the device drains. A temporary empty buffer keeps the stream open. Appending to a sealed stream fails. Cancellation still discards queued output immediately.
 

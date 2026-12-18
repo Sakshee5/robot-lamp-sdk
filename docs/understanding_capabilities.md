@@ -4,6 +4,19 @@ A **capability** is one command Noodle can perform, such as `nod` or `capture_fr
 
 Use this guide to [sequence gestures](#play-two-gestures-in-sequence), [handle interruptions](#what-happens-when-commands-overlap), [work with the camera](#camera-examples) or [add a capability](#adding-a-lamp-capability).
 
+## Operations and resources
+
+The [adapter](../adapter/capabilities.py) publishes a capability as a callable **operation**. Its manifest lists each **resource** the operation reads or writes. Call the operation by name. Use the resource name to check who has control.
+
+| Operation | Resource | Access |
+|---|---|---|
+| `play_audio` | `audio.output` | Write one clip |
+| `stream_audio` | `audio.output` | Write a continuous stream |
+| `sway` or `nod` | `lamp.motion` | Write joint motion |
+| `capture_frame` | `camera.rgb` | Read a frame |
+
+The controller decides which operations a behavior requires. For `play_music` it reserves the speaker and requests `sway` when available. A nod can take motion while the song continues. A speaker loan from `voice_session` is a separate permission in the [controller profile](../adapter/ADAPTER.md#how-the-two-profiles-work-together).
+
 ## List available commands
 
 At the [Noodle Python prompt](../README.md#quick-start), see what your robot can do and which arguments a command accepts.
