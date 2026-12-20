@@ -78,7 +78,8 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(provider.name, "robot")
             robot = provider.robot
             self.assertIsInstance(robot, Robot)
-            self.assertEqual(set(provider.operations), set(robot.capabilities) | {"greet_image", "look_at"})
+            expected = (set(robot.capabilities) - {"aim_light_at"}) | {"greet_image", "look_at"}
+            self.assertEqual(set(provider.operations), expected)
             self.assertIsInstance(robot.camera, Camera)
             self.assertIsNone(robot.camera.device)
             self.assertIsInstance(robot.microphone, Microphone)

@@ -115,18 +115,18 @@ class CrossDeviceTests(unittest.TestCase):
     def test_profile_omits_unavailable_operations_and_rejects_explicit_requests(self):
         bare = RobotAdapter("desk")
         self.assertIn("nod", bare.operations)
-        self.assertNotIn("aim_light_at", bare.operations)
+        self.assertNotIn("look_at", bare.operations)
         self.assertNotIn("capture_frame", bare.operations)
         for dance in RECORDINGS:
             self.assertNotIn(dance, bare.operations)
         config = "body: {type: simulated, resources: [lamp.motion, lamp.led]}\n"
-        for action in ["aim_light_at", "dance_gangnam"]:
+        for action in ["look_at", "dance_gangnam"]:
             with patch("pathlib.Path.read_text", return_value=config + f"capabilities: [{action}]"):
                 with self.assertRaisesRegex(ValueError, action):
                     load_profile("desk/test.yaml")
-        config += "camera: {type: webcam, resources: [camera.rgb]}\ncapabilities: [aim_light_at]"
+        config += "camera: {type: webcam, resources: [camera.rgb]}\ncapabilities: [look_at]"
         with patch("pathlib.Path.read_text", return_value=config):
             _, (provider,) = load_profile("desk/test.yaml")
-            self.assertEqual(set(provider.operations), {"aim_light_at"})
-            self.assertEqual(provider.operations["aim_light_at"]["claims"],
+            self.assertEqual(set(provider.operations), {"look_at"})
+            self.assertEqual(provider.operations["look_at"]["claims"],
                              {"camera.rgb": "read", "lamp.motion": "write"})

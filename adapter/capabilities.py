@@ -25,10 +25,6 @@ ROBOT_OPERATIONS = {
         ("camera.rgb", "lamp.motion"), "image-point.v1", native="aim_light_at",
         description="Orient the shade toward a normalized image point.",
     ),
-    "aim_light_at": Operation(
-        ("camera.rgb", "lamp.motion"), "image-point.v1",
-        description="Aim at a normalized image point using the live camera aspect ratio.",
-    ),
     "set_light": Operation(LIGHT, "light.v1"),
     "stop": Operation(ALL_OUTPUTS),
     "greet_person": Operation(GESTURE, "greeting-target.v1"),
