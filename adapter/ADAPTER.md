@@ -108,6 +108,8 @@ During discovery the service returns `config` and `providers`. The provider’s 
 
 ### Controller sleep mode
 
+The service requires a provider name for `adopt_rest` and `set_rest`, even with a single provider. The adapter client supplies it from the session manifest.
+
 Use `uv run robot serve lamp_noodle/laptop --start-asleep` to keep the camera, microphone and speaker closed until the controller wakes the lamp. The profile must publish both `droop` and `neutral` for sleep support.
 
 When the controller requests rest, the SDK freezes playback, saves the light setting, switches the light off, closes the peripherals and hides the preview. The controller can still run `droop` and `neutral`. Other clients can read pose data but cannot move the lamp or use its sensors. If the controller disconnects, the devices stay closed until another controller takes over and wakes the lamp. Other applications can still open released hardware.

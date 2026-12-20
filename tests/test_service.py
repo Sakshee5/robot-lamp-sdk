@@ -64,6 +64,14 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(set(reply), {"config", "providers"})
             self.assertEqual(reply["providers"], [provider.describe()])
 
+    def test_rest_requests_require_a_provider_even_with_one_provider(self):
+        provider = RobotAdapter("lamp_noodle")
+        with serving(provider) as port, _connection("lamp_noodle", port, None) as connection:
+            for action, fields in (("adopt_rest", {}), ("set_rest", {"enabled": True}),
+                                   ("set_rest", {"enabled": False})):
+                with self.subTest(action=action, **fields), self.assertRaisesRegex(RuntimeError, "provider"):
+                    connection.request(action, **fields)
+
     def test_laptop_serves_everything_except_depth_products(self):
         with patch.object(Camera, "open") as opened:
             namespace, providers = load_profile("lamp_noodle/laptop")

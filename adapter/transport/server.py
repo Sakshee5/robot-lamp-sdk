@@ -93,9 +93,6 @@ class Handler(StreamRequestHandler):
         name = request["name"]
         if action in ("adopt_rest", "set_rest"):
             session = self.server.rest_session
-            # Older single-provider clients sent no provider name.
-            if name is None and len(self.server.manifests) == 1:
-                name = self.server.manifests[0]["provider"]
             if session is None or name != session.provider.name:
                 raise ValueError("Rest control is unavailable for this provider")
             if action == "adopt_rest":
