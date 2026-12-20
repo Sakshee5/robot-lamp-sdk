@@ -137,7 +137,7 @@ To use an adapter in the same process, import `Robot` from `robot_lamp_sdk` and 
 
 - `body.posture` publishes the neutral flag from `lamp.state` using the shared `posture.v1` schema. It shares the same read claim.
 - `look_at` accepts [normalized image coordinates](../docs/understanding_capabilities.md#aim-at-a-point) and requires calibrated RGB. Use `look_at` in adapter profiles and sessions. The adapter calls the SDK’s `aim_light_at`, which also accepts angles and base coordinates when called directly.
-- `greet_image` uses the same image coordinates. `greet_person` takes a target in the lamp’s base frame.
+- `greet_image` accepts the same normalized image coordinates. The adapter projects the point into the lamp’s base frame and calls the native SDK’s `greet_person` with the 3D target.
 - `session.start("sway", {})` runs one motion cycle and returns to the starting pose. Cancellation freezes the pose and leaves the speaker and LED alone.
 - `idle_shift` accepts an optional `duration_s` from 1 to 30 seconds for a bounded movement window.
 

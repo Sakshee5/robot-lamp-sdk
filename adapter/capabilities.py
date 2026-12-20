@@ -27,7 +27,6 @@ ROBOT_OPERATIONS = {
     ),
     "set_light": Operation(LIGHT, "light.v1"),
     "stop": Operation(ALL_OUTPUTS),
-    "greet_person": Operation(GESTURE, "greeting-target.v1"),
     "nod": Operation(MOTION),
     "stand": Operation(MOTION),
     "neutral": Operation(MOTION),

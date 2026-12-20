@@ -1,7 +1,7 @@
 import json
 import unittest
 from dataclasses import asdict
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 
@@ -43,18 +43,31 @@ class TestAdapter(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIn("normalized image point", operations[name]["description"])
                 self.assertEqual(set(operations[name]["parameters"]["required"]), {"x", "y", "aspect"})
-        self.assertIn("lamp-base", operations["greet_person"]["description"])
+        self.assertIn("lamp-base", robot.capabilities["greet_person"].description)
         self.assertIn("pan and tilt", robot.capabilities["aim_light_at"].description)
 
-    def test_aim_light_at_is_native_only(self):
+    def test_native_aim_and_greeting_names_are_private_to_sdk(self):
         robot = devices()
         adapter = RobotAdapter("test", robot=robot)
-        self.assertIn("aim_light_at", robot.capabilities)
-        self.assertNotIn("aim_light_at", adapter.describe()["operations"])
-        with self.assertRaisesRegex(ValueError, "Unavailable robot capability aim_light_at"):
-            RobotAdapter("test", robot=robot, capabilities=["aim_light_at"])
-        with adapter.open() as session, self.assertRaisesRegex(ValueError, "unknown operation"):
-            session.start("aim_light_at", {"x": .5, "y": .5, "aspect": 1.5})
+        with adapter.open() as session:
+            for name in ("aim_light_at", "greet_person"):
+                with self.subTest(name=name):
+                    self.assertIn(name, robot.capabilities)
+                    self.assertNotIn(name, adapter.describe()["operations"])
+                    with self.assertRaisesRegex(ValueError, f"Unavailable robot capability {name}"):
+                        RobotAdapter("test", robot=robot, capabilities=[name])
+                    with self.assertRaisesRegex(ValueError, "unknown operation"):
+                        session.start(name, {})
+
+    def test_greet_image_projects_target_for_native_greeting(self):
+        robot = devices(clock=lambda: 0)
+        point = {"x": .4, "y": .6, "aspect": 1.5}
+        target = robot.body.calibration.project(**point)
+        adapter = RobotAdapter("test", robot=robot)
+        with adapter.open() as session, patch.object(robot, "start", wraps=robot.start) as start:
+            session.start("greet_image", point)
+            start.assert_called_once_with("greet_person", {"target": target})
+            self.assertEqual(robot.state()["motion"], "greet_person")
 
     def test_image_point_schema_requires_positive_aspect(self):
         operations = RobotAdapter("test", robot=devices()).operations
@@ -108,7 +121,6 @@ class TestAdapter(unittest.TestCase):
             "greet_image": {"x": .4, "y": .6, "aspect": 1.5},
             "look_at": {"x": .55, "y": .6, "aspect": 1.5},
             "set_light": {"brightness": .2},
-            "greet_person": {"target": {"x": -.72, "y": .18, "z": .77}},
         }
         with adapter.open() as session:
             for name, operation in adapter.operations.items():
