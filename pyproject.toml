@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "robot-lamp-sdk"
 version = "0.2.0"
 requires-python = ">=3.10,<3.13"
-dependencies = ["numpy>=1.26.4,<2", "opencv-python-headless==4.11.0.86", "pyyaml>=6.0,<7",
+dependencies = ["numpy>=1.26.4,<2.6", "opencv-python-headless==4.11.0.86", "pyyaml>=6.0,<7",
                 "sounddevice>=0.5,<1", "pyrealsense2>=2.55,<3",
                 "cv2-enumerate-cameras>=1.4,<2; sys_platform == 'win32'"]
 
@@ -14,15 +14,12 @@ dependencies = ["numpy>=1.26.4,<2", "opencv-python-headless==4.11.0.86", "pyyaml
 noodle = "robot_lamp_sdk.sim.console:main"
 robot = "robot_lamp_sdk.adapter.service:main"
 
-[project.entry-points."behavior_controllers.adapters"]
-lamp = "robot_lamp_sdk.adapter:connect"
-
 [tool.setuptools]
 packages = [
     "robot_lamp_sdk.sim", "robot_lamp_sdk.sim.robot",
     "robot_lamp_sdk", "robot_lamp_sdk.body", "robot_lamp_sdk.audio", "robot_lamp_sdk.camera",
     "robot_lamp_sdk.capabilities", "robot_lamp_sdk.utils",
-    "robot_lamp_sdk.adapter", "robot_lamp_sdk.adapter.providers", "robot_lamp_sdk.adapter.transport",
+    "robot_lamp_sdk.adapter", "robot_lamp_sdk.adapter.providers",
 ]
 package-dir = { robot_lamp_sdk = "src", "robot_lamp_sdk.adapter" = "adapter", "robot_lamp_sdk.sim" = "sim" }
 

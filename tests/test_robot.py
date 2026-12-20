@@ -8,7 +8,8 @@ from unittest.mock import MagicMock, patch
 from pathlib import Path
 
 from robot_lamp_sdk import Calibration, Robot
-from robot_lamp_sdk.adapter import RobotAdapter, connect, load_profile
+from behavior_adapter import connect
+from robot_lamp_sdk.adapter import RobotAdapter, load_profile
 from robot_lamp_sdk.adapter.service import server
 
 
@@ -103,7 +104,7 @@ class RobotTests(unittest.TestCase):
             with provider.open() as session:
                 nod = session.start("nod", {})
                 with self.assertRaisesRegex(RuntimeError, "aim_light_at.*Unreachable"):
-                    session.start("aim_light_at", dict(x=.5, y=.5, aspect=4/3))
+                    session.start("look_at", dict(x=.5, y=.5, aspect=4/3))
                 self.assertEqual(nod.poll()["status"], "running")
 
     def test_rest_requires_both_operations_locally_and_remotely(self):

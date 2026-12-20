@@ -10,10 +10,9 @@ import numpy as np
 from robot_lamp_sdk import Robot
 from robot_lamp_sdk.camera import Camera, RealSense
 from robot_lamp_sdk.audio import Microphone, Speaker
-from robot_lamp_sdk.adapter import RESOURCES, RobotAdapter, connect, load_profile
+from behavior_adapter import connect
+from robot_lamp_sdk.adapter import RESOURCES, RobotAdapter, load_profile
 from robot_lamp_sdk.adapter.service import server
-from robot_lamp_sdk.adapter.transport.client import _connection
-from robot_lamp_sdk.adapter.transport.server import Handler
 
 
 LAPTOP = Path(__file__).resolve().parents[1] / "adapter/profiles/lamp_noodle/laptop.yaml"
@@ -57,13 +56,6 @@ class DepthCamera:
 
 
 class ServiceTests(unittest.TestCase):
-    def test_discovery_returns_only_config_and_providers(self):
-        provider = RobotAdapter("lamp_noodle")
-        with serving(provider) as port, _connection("lamp_noodle", port, None) as connection:
-            reply = connection.discover()
-            self.assertEqual(set(reply), {"config", "providers"})
-            self.assertEqual(reply["providers"], [provider.describe()])
-
     def test_laptop_serves_everything_except_depth_products(self):
         with patch.object(Camera, "open") as opened:
             namespace, providers = load_profile("lamp_noodle/laptop")
@@ -78,7 +70,8 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(provider.name, "robot")
             robot = provider.robot
             self.assertIsInstance(robot, Robot)
-            self.assertEqual(set(provider.operations), set(robot.capabilities) | {"greet_image"})
+            expected = (set(robot.capabilities) - {"aim_light_at", "greet_person"}) | {"greet_image", "look_at"}
+            self.assertEqual(set(provider.operations), expected)
             self.assertIsInstance(robot.camera, Camera)
             self.assertIsNone(robot.camera.device)
             self.assertIsInstance(robot.microphone, Microphone)
@@ -178,9 +171,9 @@ class ServiceTests(unittest.TestCase):
         with patch.object(Camera, "open") as camera, patch.object(Microphone, "open") as mic, \
                 patch.object(Speaker, "open") as speaker, \
                 patch.object(Robot, "__enter__", autospec=True, side_effect=Robot.__enter__) as enter:
-            with server(name, providers, 0) as host:
+            with server(name, providers, 0):
                 enter.assert_called_once_with(robot)
-                handle = host.operations["nod"].start("nod", {})
+                handle = providers[0].start("nod", {})
                 self.assertEqual(robot.state()["motion"], "nod")
                 robot.execute("stop")
                 self.assertEqual(handle.poll()["status"], "cancelled")
@@ -199,7 +192,7 @@ class ServiceTests(unittest.TestCase):
             speaker.assert_not_called()
             mic.side_effect = None
             with server(name, providers, 0) as host:
-                self.assertIn("nod", host.operations)
+                self.assertIn("nod", host.manifests[0]["operations"])
             self.assertEqual(camera.return_value.__exit__.call_count, 2)
 
     def test_large_snapshot_needs_one_request_and_no_raw_transfer(self):
@@ -220,24 +213,6 @@ class ServiceTests(unittest.TestCase):
                 request.assert_called_once_with("start", "capture_frame", [], arguments={}, array_keys=[])
                 self.assertEqual(result, expected)
                 source.latest_frame.assert_called_once()
-
-    def test_unpolled_operations_are_reaped_and_receipts_bounded(self):
-        from collections import OrderedDict
-        handler = Handler.__new__(Handler)
-        handler.running = {}
-        handler.finished = OrderedDict()
-        now = 0.
-        with Robot(clock=lambda: now) as robot:
-            for key in range(handler.receipt_limit + 10):
-                handler.running[key] = robot.start("nod")
-                handler.reap()
-                self.assertEqual(len(handler.running), 1)
-            self.assertEqual(len(handler.finished), handler.receipt_limit)
-            self.assertEqual(handler.finished[key - 1]["status"], "cancelled")
-            now = 10.
-            handler.reap()
-            self.assertFalse(handler.running)
-            self.assertEqual(handler.finished[key]["status"], "completed")
 
     def test_parent_folder_selects_robot_independently_of_configuration(self):
         with TemporaryDirectory() as temp:

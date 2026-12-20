@@ -4,6 +4,14 @@ This folder connects the lamp SDK to the [behavior controller](https://github.co
 
 [Controller setup](https://github.com/Sakshee5/robot-behavior-controllers/blob/main/docs/getting-started.md) · [Inspect a profile](#inspect-a-profile) · [Choose what to publish](#choose-what-to-publish) · [Python client](#connect-a-python-client) · [Troubleshooting](#troubleshooting)
 
+## Python environments
+
+Each process needs only its own project and `behavior_adapter`, the lightweight transport package in the controller repository. Native lamp code can run without the transport. For the commands below, keep the two repositories side by side and first set these PowerShell arguments from the lamp SDK directory.
+
+```powershell
+$lamp = @("--no-project", "--isolated", "--python", "3.12", "--with-editable", ".", "--with-editable", "../behavior_controllers/behavior_adapter")
+```
+
 ## How the two profiles work together
 
 Use the same `<robot>/<config>` in both repositories. For `lamp_noodle/laptop`, the folder identifies the robot and the filename identifies the configuration. Each process reads its own file.
@@ -21,25 +29,35 @@ For example, the SDK publishes `nod`. The controller enables [`acknowledge`](htt
 
 Yes. A third-party SDK can keep its native API and ship a separate adapter that implements the controller’s [adapter contract](https://github.com/Sakshee5/robot-behavior-controllers/blob/main/docs/adapter-v1.md). The adapter describes the available streams and operations, then translates requests into native SDK calls. Existing behaviors can run wherever their required names, schemas, units and resource claims match.
 
-The lamp registers [`connect`](transport/client.py) under `behavior_controllers.adapters` in [`pyproject.toml`](../pyproject.toml). [`RobotAdapter`](providers/robot.py) uses the [operation map](capabilities.py) to translate requests into SDK calls.
+The shared server opens one session per client connection. [`RobotAdapter`](providers/robot.py) uses the [operation map](capabilities.py) to translate requests into SDK calls.
 
 ## Inspect a profile
 
 From the SDK directory, run these commands without opening any devices.
 
 ```powershell
-uv run robot resources
-uv run robot capabilities
-uv run robot check lamp_noodle/laptop
+uv run @lamp robot resources
+uv run @lamp robot capabilities
+uv run @lamp robot check lamp_noodle/laptop
 ```
 
 - `resources` lists all supported inputs and outputs, including RealSense streams.
 - `capabilities` shows the operation catalog for a simulated lamp with a webcam and audio.
-- `check` shows exactly what the selected profile would publish. Look under `streams` for data you can read and `operations` for commands you can start. Device availability is checked when you serve the profile.
+- `check` prints a portable manifest. In `providers[0]`, look under `streams` for data you can read and `operations` for commands you can start. The running service also publishes viewer URLs. Device availability is checked when you serve the profile.
+
+After changing capabilities, refresh the controller's offline Explorer inventory from the lamp SDK directory.
+
+```powershell
+uv run @lamp robot check lamp_noodle/laptop --output ../behavior_controllers/profiles/lamp_noodle/laptop.manifest.json
+```
+
+### Inspect operation arguments
+
+Use `from behavior_adapter import schemas` and call `schemas.parameters(operation)` on an operation descriptor. Shared inputs such as `schemas.IMAGE_POINT` use the package's definition. The lamp supplies its own `parameters` for joint targets and light settings. The native lamp SDK still validates direct Python calls independently.
 
 ## Who controls the lamp?
 
-Each operation declares its resource needs up front so the controller can decide whether to start it. For example, find `aim_light_at` under `operations`. Its `claims` say it reads the camera and writes to the motors, even when the light is off.
+Each operation declares its resource needs up front so the controller can decide whether to start it. For example, find `look_at` under `operations`. Its `claims` say it reads the camera and writes to the motors, even when the light is off.
 
 ```json
 {"camera.rgb": "read", "lamp.motion": "write"}
@@ -63,8 +81,8 @@ body:
 ```
 
 ```powershell
-uv run robot check lamp_noodle/desk
-uv run robot serve lamp_noodle/desk
+uv run @lamp robot check lamp_noodle/desk
+uv run @lamp robot serve lamp_noodle/desk
 ```
 
 Open the printed viewer URL. A matching [controller profile](https://github.com/Sakshee5/robot-behavior-controllers/blob/main/docs/behavior-contract.md#profiles) named `lamp_noodle/desk` could enable `behaviors: [acknowledge, neutral]`. Both work with the operations above.
@@ -108,16 +126,18 @@ During discovery the service returns `config` and `providers`. The provider’s 
 
 ### Controller sleep mode
 
-Use `uv run robot serve lamp_noodle/laptop --start-asleep` to keep the camera, microphone and speaker closed until the controller wakes the lamp. The profile must publish both `droop` and `neutral` for sleep support.
+Clients discover the service with `describe` and open a session with `open` and the provider name. The service requires a provider name for `adopt_rest` and `set_rest`, even with a single provider. The shared `behavior_adapter` client handles the handshake and supplies the name from the session manifest.
+
+Use `uv run @lamp robot serve lamp_noodle/laptop --start-asleep` to keep the camera, microphone and speaker closed until the controller wakes the lamp. The profile must publish both `droop` and `neutral` for sleep support.
 
 When the controller requests rest, the SDK freezes playback, saves the light setting, switches the light off, closes the peripherals and hides the preview. The controller can still run `droop` and `neutral`. Other clients can read pose data but cannot move the lamp or use its sensors. If the controller disconnects, the devices stay closed until another controller takes over and wakes the lamp. Other applications can still open released hardware.
 
 ## Connect a Python client
 
-With the [laptop service](../README.md#serve-the-laptop-profile) running and awake, open a second SDK terminal and run `uv run python`. This example reads a timestamped PNG without starting the controller.
+With the [laptop service](../README.md#serve-the-laptop-profile) running and awake, open a second SDK terminal and set `$lamp` as above and run `uv run @lamp python`. This example reads a timestamped PNG without starting the controller.
 
 ```python
-from robot_lamp_sdk.adapter import connect
+from behavior_adapter import connect
 
 provider, = connect("lamp_noodle", config="laptop")
 with provider.open() as session:
@@ -133,8 +153,9 @@ To use an adapter in the same process, import `Robot` from `robot_lamp_sdk` and 
 
 ### Aiming and motion
 
-- `aim_light_at` accepts only [image coordinates](../docs/understanding_capabilities.md#aim-at-a-point) through the adapter and requires calibrated RGB. The native SDK also accepts angles and base coordinates.
-- `greet_image` uses the same image coordinates. `greet_person` takes a target in the lamp’s base frame.
+- `body.posture` publishes the neutral flag from `lamp.state` using the shared `posture.v1` schema. It shares the same read claim.
+- `look_at` accepts [normalized image coordinates](../docs/understanding_capabilities.md#aim-at-a-point) and requires calibrated RGB. Use `look_at` in adapter profiles and sessions. The adapter calls the SDK’s `aim_light_at`, which also accepts angles and base coordinates when called directly.
+- `greet_image` accepts the same normalized image coordinates. The adapter projects the point into the lamp’s base frame and calls the native SDK’s `greet_person` with the 3D target.
 - `session.start("sway", {})` runs one motion cycle and returns to the starting pose. Cancellation freezes the pose and leaves the speaker and LED alone.
 - `idle_shift` accepts an optional `duration_s` from 1 to 30 seconds for a bounded movement window.
 
@@ -142,7 +163,7 @@ To use an adapter in the same process, import `Robot` from `robot_lamp_sdk` and 
 
 For an ordered microphone, `session.read_since("audio.input", None)` returns a cursor at the live edge and no samples. Pass that cursor back to read all subsequent mono float32 blocks and the next cursor. Readers are independent. The driver keeps 25 blocks (about half a second). An expired cursor raises a buffer overrun. Re-establish a cursor to intentionally skip the gap.
 
-The operations `play_audio` (one clip) and `stream_audio` (continuous playback) both write the `audio.output` resource. When upgrading, change operation names in capability lists and calls from `audio.output` and `audio.stream` respectively. Keep `audio.output` in speaker resource lists. Upgrade the adapter and controller together.
+The operations `play_audio` (one clip) and `stream_audio` (continuous playback) both write the `audio.output` resource.
 
 Use `session.start("stream_audio", {})` once for continuous playback. The returned handle accepts `append(samples)` at the advertised sample rate, buffers up to four seconds and renders silence when empty. Call `flush()` to discard queued speech or `cancel()` to stop the stream. A new playback replaces the previous stream. These methods work through the loopback service and in-process adapter.
 
@@ -158,4 +179,4 @@ For a finite stream, check the operation's `drainable: true` metadata. A running
 | A command is missing | Inspect `robot check`, then compare the profile with the [operation map](capabilities.py). Dances need motion, LEDs, and a speaker. |
 | No lamp or preview in the viewer | Include `lamp.state` for the lamp and `camera.rgb` or `camera.rgbd` for the preview. |
 
-Run the [service](service.py) on a trusted computer. The [transport](transport/) checks robot and profile names to catch accidental mismatches. It does not authenticate local clients.
+Run the [service](service.py) on a trusted computer. The shared `behavior_adapter` transport checks robot and profile names to catch accidental mismatches. It does not authenticate local clients.

@@ -1,7 +1,7 @@
-"""A single robot manifest for all configured components."""
-from .providers import RobotAdapter
-from .profile import load_profile
-from .resources import RESOURCES
-from .transport.client import connect
+"""Lamp providers and SDK configuration."""
 
-__all__ = ["RobotAdapter", "RESOURCES", "connect", "load_profile"]
+from .profile import load_profile
+from .providers import RobotAdapter
+from .resources import RESOURCES
+
+__all__ = ["RobotAdapter", "RESOURCES", "load_profile"]

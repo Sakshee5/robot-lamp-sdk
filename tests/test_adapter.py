@@ -1,10 +1,10 @@
 import json
 import unittest
 from dataclasses import asdict
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import numpy as np
-
+from behavior_adapter import schemas
 from robot_lamp_sdk import Calibration, Robot
 from robot_lamp_sdk.adapter import RESOURCES, RobotAdapter
 from robot_lamp_sdk.adapter.capabilities import ROBOT_OPERATIONS
@@ -25,7 +25,9 @@ class TestAdapter(unittest.TestCase):
         schema = robot.capabilities["play_audio"].parameters
         check_schema(schema)
         adapter = RobotAdapter("test", robot=robot)
-        self.assertEqual(adapter.operations["play_audio"]["parameters"], schema)
+        operation = adapter.operations["play_audio"]
+        self.assertEqual(operation["input"], schemas.MONO_F32)
+        self.assertNotIn("parameters", operation)
         for samples in ([-1, 0, 1], np.array([.25, -.5], dtype=np.float32)):
             args = {"samples": samples}
             validate(args, schema)
@@ -39,23 +41,36 @@ class TestAdapter(unittest.TestCase):
     def test_image_operation_descriptions_match_adapter_inputs(self):
         robot = devices()
         operations = RobotAdapter("test", robot=robot).operations
-        for name in ("greet_image", "aim_light_at"):
+        for name in ("greet_image", "look_at"):
             with self.subTest(name=name):
                 self.assertIn("normalized image point", operations[name]["description"])
-                self.assertEqual(set(operations[name]["parameters"]["required"]), {"x", "y", "aspect"})
-        self.assertIn("lamp-base", operations["greet_person"]["description"])
+                self.assertEqual(operations[name]["input"], schemas.IMAGE_POINT)
+                self.assertNotIn("parameters", operations[name])
+        self.assertIn("lamp-base", robot.capabilities["greet_person"].description)
         self.assertIn("pan and tilt", robot.capabilities["aim_light_at"].description)
 
-    def test_image_point_schema_requires_positive_aspect(self):
-        operations = RobotAdapter("test", robot=devices()).operations
-        for name in ("aim_light_at", "greet_image"):
-            schema = operations[name]["parameters"]
-            check_schema(schema)
-            self.assertEqual(schema["properties"]["aspect"]["exclusiveMinimum"], 0)
-            validate({"x": .5, "y": .5, "aspect": .75}, schema)
-            for aspect in (0, -1):
-                with self.subTest(name=name, aspect=aspect), self.assertRaisesRegex(ValueError, "aspect"):
-                    validate({"x": .5, "y": .5, "aspect": aspect}, schema)
+    def test_native_aim_and_greeting_names_are_private_to_sdk(self):
+        robot = devices()
+        adapter = RobotAdapter("test", robot=robot)
+        with adapter.open() as session:
+            for name in ("aim_light_at", "greet_person"):
+                with self.subTest(name=name):
+                    self.assertIn(name, robot.capabilities)
+                    self.assertNotIn(name, adapter.describe()["operations"])
+                    with self.assertRaisesRegex(ValueError, f"Unavailable robot capability {name}"):
+                        RobotAdapter("test", robot=robot, capabilities=[name])
+                    with self.assertRaisesRegex(ValueError, "unknown operation"):
+                        session.start(name, {})
+
+    def test_greet_image_projects_target_for_native_greeting(self):
+        robot = devices(clock=lambda: 0)
+        point = {"x": .4, "y": .6, "aspect": 1.5}
+        target = robot.body.calibration.project(**point)
+        adapter = RobotAdapter("test", robot=robot)
+        with adapter.open() as session, patch.object(robot, "start", wraps=robot.start) as start:
+            session.start("greet_image", point)
+            start.assert_called_once_with("greet_person", {"target": target})
+            self.assertEqual(robot.state()["motion"], "greet_person")
 
     def test_only_streams_declare_readers_and_schemas(self):
         robot = Robot(camera="realsense", camera_options={"rgbd": True, "pointcloud": True},
@@ -77,6 +92,7 @@ class TestAdapter(unittest.TestCase):
             clock.reset_mock()
             stamp, state = session.latest("lamp.state")
             clock.assert_called_once_with()
+            self.assertEqual(session.latest("body.posture")[1], {"is_neutral": state["is_neutral"]})
             self.assertEqual(stamp, 12.5)
             self.assertEqual(state, adapter.robot.state())
 
@@ -95,9 +111,8 @@ class TestAdapter(unittest.TestCase):
             "play_audio": {"samples": [.25]},
             "move_joints": {"joints": {"base.yaw": 10}},
             "greet_image": {"x": .4, "y": .6, "aspect": 1.5},
-            "aim_light_at": {"x": .4, "y": .6, "aspect": 1.5},
+            "look_at": {"x": .55, "y": .6, "aspect": 1.5},
             "set_light": {"brightness": .2},
-            "greet_person": {"target": {"x": -.72, "y": .18, "z": .77}},
         }
         with adapter.open() as session:
             for name, operation in adapter.operations.items():
@@ -140,7 +155,7 @@ class TestAdapter(unittest.TestCase):
             self.assertEqual(a.poll()["status"], "running")
             now = 20
             self.assertEqual(a.poll()["status"], "completed")
-            b = session.start("aim_light_at", dict(x=.4, y=.6, aspect=1.5))
+            b = session.start("look_at", dict(x=.4, y=.6, aspect=1.5))
             a.cancel()
             self.assertEqual(b.poll()["status"], "running")
         self.assertEqual(b.poll()["status"], "cancelled")
@@ -182,7 +197,7 @@ class TestAdapter(unittest.TestCase):
             self.assertEqual(second.poll()["status"], "running")
 
     def test_no_calibration(self):
-        self.assertNotIn("aim_light_at", RobotAdapter("test", robot=devices(calibration=None)).describe()["operations"])
+        self.assertNotIn("look_at", RobotAdapter("test", robot=devices(calibration=None)).describe()["operations"])
 
     def test_native_and_served_commands_share_playback_and_calibration(self):
         calibration = Calibration(distance_m=.8)
@@ -191,7 +206,7 @@ class TestAdapter(unittest.TestCase):
         point = dict(x=.3, y=.5, aspect=1.5)
         with adapter.open() as session:
             first = robot.start("nod")
-            aim = session.start("aim_light_at", point)
+            aim = session.start("look_at", point)
             self.assertEqual(first.poll()["status"], "cancelled")
             target = robot.state()["aim_target"]
             for key, value in calibration.project(**point).items():

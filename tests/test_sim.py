@@ -26,9 +26,8 @@ class SimulatorTests(unittest.TestCase):
             (["camera.rgbd"], [("camera", "primary")]),
             (["camera.rgb", "lamp.state"], [("stage", "primary"), ("camera", "secondary")]),
         ]:
-            with self.subTest(streams=streams), service.RobotServer("lamp_noodle", 0) as host:
-                host.streams = dict.fromkeys(streams)
-                host.manifests = [{}]
+            with self.subTest(streams=streams):
+                host = MagicMock(streams=dict.fromkeys(streams), manifests=[{}])
                 url = "http://127.0.0.1:9000/"
                 service.publish_viewer(host, url)
                 views = host.manifests[0]["visualizations"]

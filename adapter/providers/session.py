@@ -31,17 +31,17 @@ class Session:
         if not self.provider.rest_control:
             raise ValueError("Rest control is unavailable for this provider")
 
-    def adopt_rest(self, *, owner=None):
+    def adopt_rest(self):
         self._require_rest()
-        return self.provider.robot.adopt_rest(owner or self)
+        return self.provider.robot.adopt_rest(self)
 
-    def set_rest(self, enabled, *, owner=None):
+    def set_rest(self, enabled):
         self._require_rest()
         if type(enabled) is not bool:
             raise ValueError("Invalid rest mode")
         robot = self.provider.robot
         with robot.device_lock:
-            robot.set_rest(enabled, owner or self, lazy=self.stack is not None)
+            robot.set_rest(enabled, self, lazy=self.stack is not None)
             if enabled and self.stack is not None:
                 self.stack.close()
                 self._opened.clear()
@@ -50,7 +50,7 @@ class Session:
         if self.closed or stream not in self.provider.readers:
             raise ValueError("Inactive or unknown stream")
         with self.provider.robot.device_lock:
-            if self.provider.robot.rest_owner is not None and stream != "lamp.state":
+            if self.provider.robot.rest_owner is not None and stream not in ("lamp.state", "body.posture"):
                 raise RuntimeError("Robot is sleeping")
             self._require(self.provider.streams[stream]["claims"])
             return self.provider.readers[stream]()
@@ -64,12 +64,12 @@ class Session:
             self._require(self.provider.streams[stream]["claims"])
             return self.provider.robot.microphone.read_since(cursor)
 
-    def start(self, name, arguments, *, owner=None):
+    def start(self, name, arguments):
         if self.closed or name not in self.provider.operations or not isinstance(arguments, dict):
             raise ValueError("Inactive or unknown operation")
         with self.provider.robot.device_lock:
             sleeping = self.provider.robot.rest_owner
-            if sleeping is not None and (sleeping is not (owner or self) or name not in ("droop", "neutral")):
+            if sleeping is not None and (sleeping is not self or name not in ("droop", "neutral")):
                 raise RuntimeError("Robot is sleeping")
             self._require(self.provider.operations[name]["claims"])
             return self.provider.start(name, arguments)
