@@ -51,6 +51,10 @@ After changing capabilities, refresh the controller's offline Explorer inventory
 uv run @lamp robot check lamp_noodle/laptop --output ../behavior_controllers/profiles/lamp_noodle/laptop.manifest.json
 ```
 
+### Inspect operation arguments
+
+Use `from behavior_adapter import schemas` and call `schemas.parameters(operation)` on an operation descriptor. Shared inputs such as `schemas.IMAGE_POINT` use the package's definition. The lamp supplies its own `parameters` for joint targets and light settings. The native lamp SDK still validates direct Python calls independently.
+
 ## Who controls the lamp?
 
 Each operation declares its resource needs up front so the controller can decide whether to start it. For example, find `look_at` under `operations`. Its `claims` say it reads the camera and writes to the motors, even when the light is off.
@@ -159,7 +163,7 @@ To use an adapter in the same process, import `Robot` from `robot_lamp_sdk` and 
 
 For an ordered microphone, `session.read_since("audio.input", None)` returns a cursor at the live edge and no samples. Pass that cursor back to read all subsequent mono float32 blocks and the next cursor. Readers are independent. The driver keeps 25 blocks (about half a second). An expired cursor raises a buffer overrun. Re-establish a cursor to intentionally skip the gap.
 
-The operations `play_audio` (one clip) and `stream_audio` (continuous playback) both write the `audio.output` resource. When upgrading, change operation names in capability lists and calls from `audio.output` and `audio.stream` respectively. Keep `audio.output` in speaker resource lists. Upgrade the adapter and controller together.
+The operations `play_audio` (one clip) and `stream_audio` (continuous playback) both write the `audio.output` resource.
 
 Use `session.start("stream_audio", {})` once for continuous playback. The returned handle accepts `append(samples)` at the advertised sample rate, buffers up to four seconds and renders silence when empty. Call `flush()` to discard queued speech or `cancel()` to stop the stream. A new playback replaces the previous stream. These methods work through the loopback service and in-process adapter.
 

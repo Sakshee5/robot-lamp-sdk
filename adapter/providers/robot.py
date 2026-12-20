@@ -1,12 +1,11 @@
 """Expose one robot, including cross-component operations, in a single manifest."""
 from contextlib import ExitStack, contextmanager
 
-import numpy as np
+from behavior_adapter import schemas
 
 from ...body.aiming import camera_point
 from ...camera import RealSense
 from ...robot import Robot
-from ...utils.validation import validate
 from ..capabilities import ROBOT_OPERATIONS, operations_for
 from ..resources import RESOURCES, Stream
 from .session import Session
@@ -47,7 +46,7 @@ class RobotAdapter:
         if "lamp.state" in self.streams:
             self.readers["body.posture"] = self._posture
             self.streams["body.posture"] = {
-                "output": "posture.v1", "claims": {"lamp.state": "read"},
+                "output": schemas.POSTURE, "claims": {"lamp.state": "read"},
             }
         if not self.resources:
             raise ValueError("No supported robot resources")
@@ -55,7 +54,7 @@ class RobotAdapter:
 
     def _posture(self):
         stamp, state = self.readers["lamp.state"]()
-        return stamp, {"is_neutral": state["is_neutral"]}
+        return stamp, schemas.posture(state["is_neutral"])
 
     @staticmethod
     def _supports(device, key, spec):
@@ -80,16 +79,10 @@ class RobotAdapter:
                 "resources": self.resources, "streams": self.streams, "operations": self.operations}
 
     def start(self, name, arguments):
-        info = self.operations[name]
-        if name == "play_audio":
-            samples = arguments.get("samples")
-            if isinstance(samples, np.ndarray) and samples.dtype != np.float32:
-                raise ValueError("Expected mono float32 audio")
-        elif info["input"] == "image-point.v1":
-            validate(arguments, info["parameters"], f"{name} arguments")
-            if name == "greet_image":
-                image = camera_point(self.robot, arguments, name)
-                arguments = {"target": self.robot.body.calibration.project(**image)}
+        schemas.validate_arguments(self.operations[name]["input"], arguments)
+        if name == "greet_image":
+            image = camera_point(self.robot, arguments, name)
+            arguments = {"target": self.robot.body.calibration.project(**image)}
         return self.robot.start(ROBOT_OPERATIONS[name].native or name, arguments)
 
     @contextmanager

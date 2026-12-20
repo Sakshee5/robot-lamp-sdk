@@ -1,15 +1,16 @@
 """One operation catalog for the entire robot. Discovery never starts a device."""
 from dataclasses import dataclass
 
-from ..body.aiming import IMAGE_POINT
+from behavior_adapter import schemas
+
 from .resources import RESOURCES
 
 
 @dataclass(frozen=True)
 class Operation:
     resources: tuple[str, ...]
-    input: str = "empty.v1"
-    output: str = "playback.v1"
+    input: str = schemas.EMPTY
+    output: str = schemas.PLAYBACK
     native: str | None = None
     description: str | None = None
 
@@ -22,10 +23,10 @@ ALL_OUTPUTS = GESTURE + ("audio.output",)
 ROBOT_OPERATIONS = {
     "move_joints": Operation(MOTION, "joint-targets.v1"),
     "look_at": Operation(
-        ("camera.rgb", "lamp.motion"), "image-point.v1", native="aim_light_at",
+        ("camera.rgb", "lamp.motion"), schemas.IMAGE_POINT, native="aim_light_at",
         description="Orient the shade toward a normalized image point.",
     ),
-    "set_light": Operation(LIGHT, "light.v1"),
+    "set_light": Operation(LIGHT, schemas.LIGHT),
     "stop": Operation(ALL_OUTPUTS),
     "nod": Operation(MOTION),
     "stand": Operation(MOTION),
@@ -38,17 +39,17 @@ ROBOT_OPERATIONS = {
     "excited": Operation(MOTION),
     "curious": Operation(MOTION),
     "shy": Operation(GESTURE),
-    "idle_shift": Operation(MOTION, "idle-shift.v1"),
+    "idle_shift": Operation(MOTION, schemas.IDLE_SHIFT),
     "sway": Operation(MOTION),
     "blink": Operation(LIGHT),
     "pulse": Operation(LIGHT),
-    "capture_frame": Operation(("camera.rgb",), output="timestamped-png.v1"),
+    "capture_frame": Operation(("camera.rgb",), output=schemas.TIMESTAMPED_PNG),
     "greet_image": Operation(
-        ("camera.rgb", *GESTURE), "image-point.v1", native="greet_person",
+        ("camera.rgb", *GESTURE), schemas.IMAGE_POINT, native="greet_person",
         description="Turn toward a normalized image point, blink, then return to rest.",
     ),
-    "stream_audio": Operation(("audio.output",), output="audio-stream.v1"),
-    "play_audio": Operation(("audio.output",), "mono-f32.v1", "empty.v1"),
+    "stream_audio": Operation(("audio.output",), output=schemas.AUDIO_STREAM),
+    "play_audio": Operation(("audio.output",), schemas.MONO_F32, schemas.EMPTY),
 }
 
 
@@ -64,7 +65,7 @@ def operations_for(robot, names, resources):
             raise ValueError(f"Duplicate robot capability {name}")
         spec = ROBOT_OPERATIONS.get(name)
         command = robot.capabilities.get(spec.native or name) if spec else None
-        if command is None or (spec.input == "image-point.v1" and robot.body.calibration is None):
+        if command is None or (spec.input == schemas.IMAGE_POINT and robot.body.calibration is None):
             if publish_all:
                 continue
             raise ValueError(f"Unavailable robot capability {name}")
@@ -84,7 +85,7 @@ def operations_for(robot, names, resources):
             info["sample_rate"] = robot.speaker.sample_rate
         if name == "stream_audio" and getattr(robot.speaker, "drainable", False) is True:
             info["drainable"] = True
-        if name != "stream_audio":
-            info["parameters"] = IMAGE_POINT if spec.input == "image-point.v1" else command.parameters
+        if spec.input not in schemas.INPUT_IDS:
+            info["parameters"] = command.parameters
         operations[name] = info
     return operations

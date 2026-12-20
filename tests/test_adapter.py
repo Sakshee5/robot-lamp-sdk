@@ -4,7 +4,7 @@ from dataclasses import asdict
 from unittest.mock import MagicMock, patch
 
 import numpy as np
-
+from behavior_adapter import schemas
 from robot_lamp_sdk import Calibration, Robot
 from robot_lamp_sdk.adapter import RESOURCES, RobotAdapter
 from robot_lamp_sdk.adapter.capabilities import ROBOT_OPERATIONS
@@ -25,7 +25,9 @@ class TestAdapter(unittest.TestCase):
         schema = robot.capabilities["play_audio"].parameters
         check_schema(schema)
         adapter = RobotAdapter("test", robot=robot)
-        self.assertEqual(adapter.operations["play_audio"]["parameters"], schema)
+        operation = adapter.operations["play_audio"]
+        self.assertEqual(operation["input"], schemas.MONO_F32)
+        self.assertNotIn("parameters", operation)
         for samples in ([-1, 0, 1], np.array([.25, -.5], dtype=np.float32)):
             args = {"samples": samples}
             validate(args, schema)
@@ -42,7 +44,8 @@ class TestAdapter(unittest.TestCase):
         for name in ("greet_image", "look_at"):
             with self.subTest(name=name):
                 self.assertIn("normalized image point", operations[name]["description"])
-                self.assertEqual(set(operations[name]["parameters"]["required"]), {"x", "y", "aspect"})
+                self.assertEqual(operations[name]["input"], schemas.IMAGE_POINT)
+                self.assertNotIn("parameters", operations[name])
         self.assertIn("lamp-base", robot.capabilities["greet_person"].description)
         self.assertIn("pan and tilt", robot.capabilities["aim_light_at"].description)
 
@@ -68,17 +71,6 @@ class TestAdapter(unittest.TestCase):
             session.start("greet_image", point)
             start.assert_called_once_with("greet_person", {"target": target})
             self.assertEqual(robot.state()["motion"], "greet_person")
-
-    def test_image_point_schema_requires_positive_aspect(self):
-        operations = RobotAdapter("test", robot=devices()).operations
-        for name in ("look_at", "greet_image"):
-            schema = operations[name]["parameters"]
-            check_schema(schema)
-            self.assertEqual(schema["properties"]["aspect"]["exclusiveMinimum"], 0)
-            validate({"x": .5, "y": .5, "aspect": .75}, schema)
-            for aspect in (0, -1):
-                with self.subTest(name=name, aspect=aspect), self.assertRaisesRegex(ValueError, "aspect"):
-                    validate({"x": .5, "y": .5, "aspect": aspect}, schema)
 
     def test_only_streams_declare_readers_and_schemas(self):
         robot = Robot(camera="realsense", camera_options={"rgbd": True, "pointcloud": True},
