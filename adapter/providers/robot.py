@@ -95,19 +95,21 @@ class RobotAdapter:
     @contextmanager
     def bind(self):
         """Expose an already-open robot without reopening any hardware."""
-        if self._open:
-            raise RuntimeError(f"{self.name} already open")
-        self._open = True
         session = Session(self)
         try:
             yield session
         finally:
             self.robot.release_rest(session)
             session.closed = True
-            self._open = False
 
     @contextmanager
     def open(self):
-        with self.bind() as session, ExitStack() as stack:
-            session.stack = stack
-            yield session
+        if self._open:
+            raise RuntimeError(f"{self.name} already open")
+        self._open = True
+        try:
+            with self.bind() as session, ExitStack() as stack:
+                session.stack = stack
+                yield session
+        finally:
+            self._open = False

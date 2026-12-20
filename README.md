@@ -84,10 +84,10 @@ You can use `--camera none`, `--no-microphone`, and `--no-speaker` independently
 
 Use the [lamp adapter](adapter/ADAPTER.md) when the behavior controller or another Python process needs to share one running Noodle. The [laptop profile](adapter/profiles/lamp_noodle/laptop.yaml) opens the webcam, microphone and speaker on startup. You can also [start asleep](adapter/ADAPTER.md#controller-sleep-mode) or [create a profile without peripherals](adapter/ADAPTER.md#create-a-profile-without-peripherals).
 
-Exit the Python prompt and start the service from the SDK directory.
+Exit the Python prompt. With the controller checkout next to this one, run the service from the SDK directory. This installs the standalone transport package in the SDK environment. The controller runs separately.
 
 ```powershell
-uv run robot serve lamp_noodle/laptop
+uv run --no-project --isolated --python 3.12 --with-editable . --with-editable ../behavior_controllers/behavior_adapter robot serve lamp_noodle/laptop
 ```
 
 Wait for `READY`, then open the printed simulator URL. To coordinate actions such as nodding while tracking a bottle, follow the [behavior controller setup](https://github.com/Sakshee5/robot-behavior-controllers/blob/main/docs/getting-started.md). The service keeps running until you press Ctrl+C.
@@ -101,6 +101,6 @@ Wait for `READY`, then open the printed simulator URL. To coordinate actions suc
 Run the SDK and viewer tests from the repository root.
 
 ```powershell
-uv run python -m unittest discover -s tests
+uv run --with-editable ../behavior_controllers/behavior_adapter python -m unittest discover -s tests
 node --test sim/test/beam.test.js
 ```

@@ -10,10 +10,11 @@ import numpy as np
 from robot_lamp_sdk import Robot
 from robot_lamp_sdk.camera import Camera, RealSense
 from robot_lamp_sdk.audio import Microphone, Speaker
-from robot_lamp_sdk.adapter import RESOURCES, RobotAdapter, connect, load_profile
+from behavior_adapter import connect
+from robot_lamp_sdk.adapter import RESOURCES, RobotAdapter, load_profile
 from robot_lamp_sdk.adapter.service import server
-from robot_lamp_sdk.adapter.transport.client import _connection
-from robot_lamp_sdk.adapter.transport.server import Handler
+from behavior_adapter.client import _connection
+from behavior_adapter.server import Handler
 
 
 LAPTOP = Path(__file__).resolve().parents[1] / "adapter/profiles/lamp_noodle/laptop.yaml"
@@ -57,11 +58,11 @@ class DepthCamera:
 
 
 class ServiceTests(unittest.TestCase):
-    def test_discovery_returns_only_config_and_providers(self):
+    def test_discovery_returns_protocol_config_and_providers(self):
         provider = RobotAdapter("lamp_noodle")
         with serving(provider) as port, _connection("lamp_noodle", port, None) as connection:
             reply = connection.discover()
-            self.assertEqual(set(reply), {"config", "providers"})
+            self.assertEqual(set(reply), {"protocol", "config", "providers"})
             self.assertEqual(reply["providers"], [provider.describe()])
 
     def test_rest_requests_require_a_provider_even_with_one_provider(self):

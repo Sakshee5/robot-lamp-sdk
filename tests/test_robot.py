@@ -8,7 +8,8 @@ from unittest.mock import MagicMock, patch
 from pathlib import Path
 
 from robot_lamp_sdk import Calibration, Robot
-from robot_lamp_sdk.adapter import RobotAdapter, connect, load_profile
+from behavior_adapter import connect
+from robot_lamp_sdk.adapter import RobotAdapter, load_profile
 from robot_lamp_sdk.adapter.service import server
 
 
