@@ -18,7 +18,7 @@ Install [uv](https://docs.astral.sh/uv/) and [Node.js](https://nodejs.org/) with
 npm.cmd --prefix sim ci --ignore-scripts
 ```
 
-Choose one way to launch. `uv` installs the Python dependencies on the first run.
+With `behavior_controllers` next to this checkout, `uv` installs the SDK and its development dependencies on the first run. For a standalone checkout without `behavior_controllers`, use `uv run --frozen --no-dev noodle` with the same optional flags.
 
 | To use | Run |
 | --- | --- |
@@ -84,10 +84,9 @@ You can use `--camera none`, `--no-microphone`, and `--no-speaker` independently
 
 Use the [lamp adapter](adapter/ADAPTER.md) when the behavior controller or another Python process needs to share one running Noodle. The [laptop profile](adapter/profiles/lamp_noodle/laptop.yaml) opens the webcam, microphone and speaker on startup. You can also [start asleep](adapter/ADAPTER.md#controller-sleep-mode) or [create a profile without peripherals](adapter/ADAPTER.md#create-a-profile-without-peripherals).
 
-Exit the Python prompt. Keep `behavior_controllers` next to `robot_lamp_sdk`. From the SDK root, enter the adapter folder and start the service. Its `uv` project installs the SDK and shared transport in `adapter/.venv`. The native `noodle` prompt and the controller each keep their own environments.
+Exit the Python prompt. Keep `behavior_controllers` next to `robot_lamp_sdk`. Start the service from `robot_lamp_sdk`. Both `noodle` and `robot` use the SDK’s `.venv`. The controller runs in its own environment.
 
 ```powershell
-Set-Location adapter
 uv run robot serve lamp_noodle/laptop
 ```
 
@@ -102,6 +101,6 @@ Wait for `READY`, then open the printed simulator URL. To coordinate actions suc
 Run the SDK and viewer tests from the repository root.
 
 ```powershell
-uv run --project adapter python -m unittest discover -s tests
+uv run python -m unittest discover -s tests
 node --test sim/test/beam.test.js
 ```

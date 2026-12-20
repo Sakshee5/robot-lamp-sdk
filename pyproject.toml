@@ -10,6 +10,12 @@ dependencies = ["numpy>=1.26.4,<2.6", "opencv-python-headless==4.11.0.86", "pyya
                 "sounddevice>=0.5,<1", "pyrealsense2>=2.55,<3",
                 "cv2-enumerate-cameras>=1.4,<2; sys_platform == 'win32'"]
 
+[dependency-groups]
+dev = ["behavior-adapter==0.1.0"]
+
+[tool.uv.sources]
+behavior-adapter = { path = "../behavior_controllers/behavior_adapter", editable = true }
+
 [project.scripts]
 noodle = "robot_lamp_sdk.sim.console:main"
 robot = "robot_lamp_sdk.adapter.service:main"

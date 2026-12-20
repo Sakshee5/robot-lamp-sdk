@@ -6,7 +6,7 @@ This folder connects the lamp SDK to the [behavior controller](https://github.co
 
 ## Python environments
 
-Keep `robot_lamp_sdk` and `behavior_controllers` side by side. Run the SDK commands below from `robot_lamp_sdk/adapter`. The first `uv run` creates `adapter/.venv` with the lamp SDK and the shared `behavior_adapter` package. Both are editable local installs. The native `uv run noodle` command still runs from the SDK root without the transport.
+Keep `robot_lamp_sdk` and `behavior_controllers` side by side. Run the SDK commands below from `robot_lamp_sdk`. The SDK and its adapter share `robot_lamp_sdk/.venv`. The first `uv run` installs the SDK and the shared `behavior_adapter` package as editable local installs. The transport is a development dependency, so a native library installation remains independent.
 
 ```powershell
 uv run robot serve lamp_noodle/laptop
@@ -35,7 +35,7 @@ The shared server opens one session per client connection. [`RobotAdapter`](prov
 
 ## Inspect a profile
 
-From the adapter directory, run these commands without opening any devices.
+From the SDK root, run these commands without opening any devices.
 
 ```powershell
 uv run robot resources
@@ -47,10 +47,10 @@ uv run robot check lamp_noodle/laptop
 - `capabilities` shows the operation catalog for a simulated lamp with a webcam and audio.
 - `check` prints a portable manifest. In `providers[0]`, look under `streams` for data you can read and `operations` for commands you can start. The running service also publishes viewer URLs. Device availability is checked when you serve the profile.
 
-After changing capabilities, refresh the controller's offline Explorer inventory from the adapter directory.
+After changing capabilities, refresh the controller's offline Explorer inventory from the SDK root.
 
 ```powershell
-uv run robot check lamp_noodle/laptop --output ../../behavior_controllers/profiles/lamp_noodle/laptop.manifest.json
+uv run robot check lamp_noodle/laptop --output ../behavior_controllers/profiles/lamp_noodle/laptop.manifest.json
 ```
 
 ### Inspect operation arguments
@@ -136,7 +136,7 @@ When the controller requests rest, the SDK freezes playback, saves the light set
 
 ## Connect a Python client
 
-With the [laptop service](../README.md#serve-the-laptop-profile) running and awake, open another terminal in `robot_lamp_sdk/adapter` and run `uv run python`. This example reads a timestamped PNG without starting the controller.
+With the [laptop service](../README.md#serve-the-laptop-profile) running and awake, open another terminal in `robot_lamp_sdk` and run `uv run python`. This example reads a timestamped PNG without starting the controller.
 
 ```python
 from behavior_adapter import connect

@@ -1,9 +1,0 @@
-[project]
-name = "lamp-adapter-service"
-version = "0.1.0"
-requires-python = ">=3.12,<3.13"
-dependencies = ["robot-lamp-sdk", "behavior-adapter==0.1.0"]
-
-[tool.uv.sources]
-robot-lamp-sdk = { path = "..", editable = true }
-behavior-adapter = { path = "../../behavior_controllers/behavior_adapter", editable = true }
