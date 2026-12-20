@@ -48,7 +48,7 @@ class TestAdapter(unittest.TestCase):
 
     def test_image_point_schema_requires_positive_aspect(self):
         operations = RobotAdapter("test", robot=devices()).operations
-        for name in ("aim_light_at", "greet_image"):
+        for name in ("look_at", "aim_light_at", "greet_image"):
             schema = operations[name]["parameters"]
             check_schema(schema)
             self.assertEqual(schema["properties"]["aspect"]["exclusiveMinimum"], 0)
@@ -77,6 +77,7 @@ class TestAdapter(unittest.TestCase):
             clock.reset_mock()
             stamp, state = session.latest("lamp.state")
             clock.assert_called_once_with()
+            self.assertEqual(session.latest("body.posture")[1], {"is_neutral": state["is_neutral"]})
             self.assertEqual(stamp, 12.5)
             self.assertEqual(state, adapter.robot.state())
 
@@ -95,6 +96,7 @@ class TestAdapter(unittest.TestCase):
             "play_audio": {"samples": [.25]},
             "move_joints": {"joints": {"base.yaw": 10}},
             "greet_image": {"x": .4, "y": .6, "aspect": 1.5},
+            "look_at": {"x": .55, "y": .6, "aspect": 1.5},
             "aim_light_at": {"x": .4, "y": .6, "aspect": 1.5},
             "set_light": {"brightness": .2},
             "greet_person": {"target": {"x": -.72, "y": .18, "z": .77}},

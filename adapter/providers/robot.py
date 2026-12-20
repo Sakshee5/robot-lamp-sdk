@@ -44,9 +44,18 @@ class RobotAdapter:
                     if callable(getattr(device, "read_since", None)):
                         info["ordered"] = True
                 self.streams[key] = info
+        if "lamp.state" in self.streams:
+            self.readers["body.posture"] = self._posture
+            self.streams["body.posture"] = {
+                "output": "posture.v1", "claims": {"lamp.state": "read"},
+            }
         if not self.resources:
             raise ValueError("No supported robot resources")
         self.operations = operations_for(self.robot, capabilities, self.resources)
+
+    def _posture(self):
+        stamp, state = self.readers["lamp.state"]()
+        return stamp, {"is_neutral": state["is_neutral"]}
 
     @staticmethod
     def _supports(device, key, spec):
@@ -76,7 +85,7 @@ class RobotAdapter:
             samples = arguments.get("samples")
             if isinstance(samples, np.ndarray) and samples.dtype != np.float32:
                 raise ValueError("Expected mono float32 audio")
-        elif name in ("aim_light_at", "greet_image"):
+        elif info["input"] == "image-point.v1":
             validate(arguments, info["parameters"], f"{name} arguments")
             if name == "greet_image":
                 image = camera_point(self.robot, arguments, name)

@@ -21,6 +21,10 @@ ALL_OUTPUTS = GESTURE + ("audio.output",)
 
 ROBOT_OPERATIONS = {
     "move_joints": Operation(MOTION, "joint-targets.v1"),
+    "look_at": Operation(
+        ("camera.rgb", "lamp.motion"), "image-point.v1", native="aim_light_at",
+        description="Orient the shade toward a normalized image point.",
+    ),
     "aim_light_at": Operation(
         ("camera.rgb", "lamp.motion"), "image-point.v1",
         description="Aim at a normalized image point using the live camera aspect ratio.",
@@ -65,7 +69,7 @@ def operations_for(robot, names, resources):
             raise ValueError(f"Duplicate robot capability {name}")
         spec = ROBOT_OPERATIONS.get(name)
         command = robot.capabilities.get(spec.native or name) if spec else None
-        if command is None or (name in ("aim_light_at", "greet_image") and robot.body.calibration is None):
+        if command is None or (spec.input == "image-point.v1" and robot.body.calibration is None):
             if publish_all:
                 continue
             raise ValueError(f"Unavailable robot capability {name}")

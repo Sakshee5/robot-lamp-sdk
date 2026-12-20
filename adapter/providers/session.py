@@ -50,7 +50,7 @@ class Session:
         if self.closed or stream not in self.provider.readers:
             raise ValueError("Inactive or unknown stream")
         with self.provider.robot.device_lock:
-            if self.provider.robot.rest_owner is not None and stream != "lamp.state":
+            if self.provider.robot.rest_owner is not None and stream not in ("lamp.state", "body.posture"):
                 raise RuntimeError("Robot is sleeping")
             self._require(self.provider.streams[stream]["claims"])
             return self.provider.readers[stream]()
