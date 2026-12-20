@@ -43,7 +43,13 @@ uv run @lamp robot check lamp_noodle/laptop
 
 - `resources` lists all supported inputs and outputs, including RealSense streams.
 - `capabilities` shows the operation catalog for a simulated lamp with a webcam and audio.
-- `check` shows exactly what the selected profile would publish. Look under `streams` for data you can read and `operations` for commands you can start. Device availability is checked when you serve the profile.
+- `check` prints a portable manifest. In `providers[0]`, look under `streams` for data you can read and `operations` for commands you can start. The running service also publishes viewer URLs. Device availability is checked when you serve the profile.
+
+After changing capabilities, refresh the controller's offline Explorer inventory from the lamp SDK directory.
+
+```powershell
+uv run @lamp robot check lamp_noodle/laptop --output ../behavior_controllers/profiles/lamp_noodle/laptop.manifest.json
+```
 
 ## Who controls the lamp?
 
@@ -116,7 +122,7 @@ During discovery the service returns `config` and `providers`. The provider’s 
 
 ### Controller sleep mode
 
-The service requires a provider name for `adopt_rest` and `set_rest`, even with a single provider. The adapter client supplies it from the session manifest.
+Clients discover the service with `describe` and open a session with `open` and the provider name. The service requires a provider name for `adopt_rest` and `set_rest`, even with a single provider. The shared `behavior_adapter` client handles the handshake and supplies the name from the session manifest.
 
 Use `uv run @lamp robot serve lamp_noodle/laptop --start-asleep` to keep the camera, microphone and speaker closed until the controller wakes the lamp. The profile must publish both `droop` and `neutral` for sleep support.
 

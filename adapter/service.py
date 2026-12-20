@@ -67,10 +67,7 @@ def main():
             return
         robot, providers = load_profile(args.profile)
         if args.command == "check":
-            if args.output:
-                write_manifest(args.output, robot, args.profile.stem, providers)
-            else:
-                print(json.dumps([p.describe() for p in providers], indent=2))
+            write_manifest(args.output, robot, args.profile.stem, providers)
             return
         sdk = providers[0].robot
         if args.start_asleep:

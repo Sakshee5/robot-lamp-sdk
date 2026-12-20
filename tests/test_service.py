@@ -13,8 +13,6 @@ from robot_lamp_sdk.audio import Microphone, Speaker
 from behavior_adapter import connect
 from robot_lamp_sdk.adapter import RESOURCES, RobotAdapter, load_profile
 from robot_lamp_sdk.adapter.service import server
-from behavior_adapter.client import _connection
-from behavior_adapter.server import Handler
 
 
 LAPTOP = Path(__file__).resolve().parents[1] / "adapter/profiles/lamp_noodle/laptop.yaml"
@@ -58,21 +56,6 @@ class DepthCamera:
 
 
 class ServiceTests(unittest.TestCase):
-    def test_discovery_returns_protocol_config_and_providers(self):
-        provider = RobotAdapter("lamp_noodle")
-        with serving(provider) as port, _connection("lamp_noodle", port, None) as connection:
-            reply = connection.discover()
-            self.assertEqual(set(reply), {"protocol", "config", "providers"})
-            self.assertEqual(reply["providers"], [provider.describe()])
-
-    def test_rest_requests_require_a_provider_even_with_one_provider(self):
-        provider = RobotAdapter("lamp_noodle")
-        with serving(provider) as port, _connection("lamp_noodle", port, None) as connection:
-            for action, fields in (("adopt_rest", {}), ("set_rest", {"enabled": True}),
-                                   ("set_rest", {"enabled": False})):
-                with self.subTest(action=action, **fields), self.assertRaisesRegex(RuntimeError, "provider"):
-                    connection.request(action, **fields)
-
     def test_laptop_serves_everything_except_depth_products(self):
         with patch.object(Camera, "open") as opened:
             namespace, providers = load_profile("lamp_noodle/laptop")
@@ -188,9 +171,9 @@ class ServiceTests(unittest.TestCase):
         with patch.object(Camera, "open") as camera, patch.object(Microphone, "open") as mic, \
                 patch.object(Speaker, "open") as speaker, \
                 patch.object(Robot, "__enter__", autospec=True, side_effect=Robot.__enter__) as enter:
-            with server(name, providers, 0) as host:
+            with server(name, providers, 0):
                 enter.assert_called_once_with(robot)
-                handle = host.operations["nod"].start("nod", {})
+                handle = providers[0].start("nod", {})
                 self.assertEqual(robot.state()["motion"], "nod")
                 robot.execute("stop")
                 self.assertEqual(handle.poll()["status"], "cancelled")
@@ -209,7 +192,7 @@ class ServiceTests(unittest.TestCase):
             speaker.assert_not_called()
             mic.side_effect = None
             with server(name, providers, 0) as host:
-                self.assertIn("nod", host.operations)
+                self.assertIn("nod", host.manifests[0]["operations"])
             self.assertEqual(camera.return_value.__exit__.call_count, 2)
 
     def test_large_snapshot_needs_one_request_and_no_raw_transfer(self):
@@ -230,24 +213,6 @@ class ServiceTests(unittest.TestCase):
                 request.assert_called_once_with("start", "capture_frame", [], arguments={}, array_keys=[])
                 self.assertEqual(result, expected)
                 source.latest_frame.assert_called_once()
-
-    def test_unpolled_operations_are_reaped_and_receipts_bounded(self):
-        from collections import OrderedDict
-        handler = Handler.__new__(Handler)
-        handler.running = {}
-        handler.finished = OrderedDict()
-        now = 0.
-        with Robot(clock=lambda: now) as robot:
-            for key in range(handler.receipt_limit + 10):
-                handler.running[key] = robot.start("nod")
-                handler.reap()
-                self.assertEqual(len(handler.running), 1)
-            self.assertEqual(len(handler.finished), handler.receipt_limit)
-            self.assertEqual(handler.finished[key - 1]["status"], "cancelled")
-            now = 10.
-            handler.reap()
-            self.assertFalse(handler.running)
-            self.assertEqual(handler.finished[key]["status"], "completed")
 
     def test_parent_folder_selects_robot_independently_of_configuration(self):
         with TemporaryDirectory() as temp:
