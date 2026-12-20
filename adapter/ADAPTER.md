@@ -4,6 +4,12 @@ This folder connects the lamp SDK to the [behavior controller](https://github.co
 
 [Controller setup](https://github.com/Sakshee5/robot-behavior-controllers/blob/main/docs/getting-started.md) · [Inspect a profile](#inspect-a-profile) · [Choose what to publish](#choose-what-to-publish) · [Python client](#connect-a-python-client) · [Troubleshooting](#troubleshooting)
 
+## Python environments
+
+The lamp service and controller run in separate processes and can use separate virtual environments. The service owns the devices. The controller imports the lamp adapter client and connects to the service over loopback. Install the lamp package in each environment that needs it. Neither process needs the SO-101 SDK or LeRobot.
+
+Both projects default to Python 3.12. If you have an older environment, run the controller setup again to install the adapter in the new environment.
+
 ## How the two profiles work together
 
 Use the same `<robot>/<config>` in both repositories. For `lamp_noodle/laptop`, the folder identifies the robot and the filename identifies the configuration. Each process reads its own file.

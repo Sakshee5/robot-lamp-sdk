@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "robot-lamp-sdk"
 version = "0.2.0"
 requires-python = ">=3.10,<3.13"
-dependencies = ["numpy>=1.26.4,<2", "opencv-python-headless==4.11.0.86", "pyyaml>=6.0,<7",
+dependencies = ["numpy>=1.26.4,<2.6", "opencv-python-headless==4.11.0.86", "pyyaml>=6.0,<7",
                 "sounddevice>=0.5,<1", "pyrealsense2>=2.55,<3",
                 "cv2-enumerate-cameras>=1.4,<2; sys_platform == 'win32'"]
 
