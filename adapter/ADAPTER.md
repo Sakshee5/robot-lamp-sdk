@@ -6,11 +6,13 @@ This folder connects the lamp SDK to the [behavior controller](https://github.co
 
 ## Python environments
 
-Each process needs only its own project and `behavior_adapter`, the lightweight transport package in the controller repository. Native lamp code can run without the transport. For the commands below, keep the two repositories side by side and first set these PowerShell arguments from the lamp SDK directory.
+Keep `robot_lamp_sdk` and `behavior_controllers` side by side. Run the SDK commands below from `robot_lamp_sdk/adapter`. The first `uv run` creates `adapter/.venv` with the lamp SDK and the shared `behavior_adapter` package. Both are editable local installs. The native `uv run noodle` command still runs from the SDK root without the transport.
 
 ```powershell
-$lamp = @("--no-project", "--isolated", "--python", "3.12", "--with-editable", ".", "--with-editable", "../behavior_controllers/behavior_adapter")
+uv run robot serve lamp_noodle/laptop
 ```
+
+After `READY`, run `uv run behaviors serve lamp_noodle/laptop` from `behavior_controllers` in a second terminal. Open [Studio](http://127.0.0.1:8765/) or [Explorer](http://127.0.0.1:8765/explorer). While awake, the controller sends microphone audio to OpenAI.
 
 ## How the two profiles work together
 
@@ -33,22 +35,22 @@ The shared server opens one session per client connection. [`RobotAdapter`](prov
 
 ## Inspect a profile
 
-From the SDK directory, run these commands without opening any devices.
+From the adapter directory, run these commands without opening any devices.
 
 ```powershell
-uv run @lamp robot resources
-uv run @lamp robot capabilities
-uv run @lamp robot check lamp_noodle/laptop
+uv run robot resources
+uv run robot capabilities
+uv run robot check lamp_noodle/laptop
 ```
 
 - `resources` lists all supported inputs and outputs, including RealSense streams.
 - `capabilities` shows the operation catalog for a simulated lamp with a webcam and audio.
 - `check` prints a portable manifest. In `providers[0]`, look under `streams` for data you can read and `operations` for commands you can start. The running service also publishes viewer URLs. Device availability is checked when you serve the profile.
 
-After changing capabilities, refresh the controller's offline Explorer inventory from the lamp SDK directory.
+After changing capabilities, refresh the controller's offline Explorer inventory from the adapter directory.
 
 ```powershell
-uv run @lamp robot check lamp_noodle/laptop --output ../behavior_controllers/profiles/lamp_noodle/laptop.manifest.json
+uv run robot check lamp_noodle/laptop --output ../../behavior_controllers/profiles/lamp_noodle/laptop.manifest.json
 ```
 
 ### Inspect operation arguments
@@ -81,8 +83,8 @@ body:
 ```
 
 ```powershell
-uv run @lamp robot check lamp_noodle/desk
-uv run @lamp robot serve lamp_noodle/desk
+uv run robot check lamp_noodle/desk
+uv run robot serve lamp_noodle/desk
 ```
 
 Open the printed viewer URL. A matching [controller profile](https://github.com/Sakshee5/robot-behavior-controllers/blob/main/docs/behavior-contract.md#profiles) named `lamp_noodle/desk` could enable `behaviors: [acknowledge, neutral]`. Both work with the operations above.
@@ -128,13 +130,13 @@ During discovery the service returns `config` and `providers`. The provider’s 
 
 Clients discover the service with `describe` and open a session with `open` and the provider name. The service requires a provider name for `adopt_rest` and `set_rest`, even with a single provider. The shared `behavior_adapter` client handles the handshake and supplies the name from the session manifest.
 
-Use `uv run @lamp robot serve lamp_noodle/laptop --start-asleep` to keep the camera, microphone and speaker closed until the controller wakes the lamp. The profile must publish both `droop` and `neutral` for sleep support.
+Use `uv run robot serve lamp_noodle/laptop --start-asleep` to keep the camera, microphone and speaker closed until the controller wakes the lamp. The profile must publish both `droop` and `neutral` for sleep support.
 
 When the controller requests rest, the SDK freezes playback, saves the light setting, switches the light off, closes the peripherals and hides the preview. The controller can still run `droop` and `neutral`. Other clients can read pose data but cannot move the lamp or use its sensors. If the controller disconnects, the devices stay closed until another controller takes over and wakes the lamp. Other applications can still open released hardware.
 
 ## Connect a Python client
 
-With the [laptop service](../README.md#serve-the-laptop-profile) running and awake, open a second SDK terminal and set `$lamp` as above and run `uv run @lamp python`. This example reads a timestamped PNG without starting the controller.
+With the [laptop service](../README.md#serve-the-laptop-profile) running and awake, open another terminal in `robot_lamp_sdk/adapter` and run `uv run python`. This example reads a timestamped PNG without starting the controller.
 
 ```python
 from behavior_adapter import connect
